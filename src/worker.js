@@ -166,7 +166,10 @@ async function api(req,env,url){
 }
 async function createRazorpayOrder(req,env,actor){
  if(!env.RAZORPAY_KEY_ID||!env.RAZORPAY_KEY_SECRET)return text("Razorpay is not configured. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET as Worker secrets.",503);
- const b=await readJson(req),purpose=clean(b?.purpose,40),bookingId=clean(b?.bookingId,100);
+ const b=await readJson(req),purpose=clean(b?.purpose,40),rawId=clean(b?.bookingId||b?.applicationId,100);
+ let bookingId=rawId;
+ if(purpose==="PARTNER_JOINING"){const app=await env.DB.prepare("SELECT id,status,joining_fee_status FROM partner_applications WHERE id=?").bind(rawId).first();if(!app||app.status!=="APPROVED"||app.joining_fee_status!=="DUE")return text("Partner joining fee is available only after interview pass and admin approval.",409);bookingId="PARTNER:"+rawId;}
+ else if(!bookingId)return text("Booking ID is required for project/site-visit payments.");
  const fixed={VISIT_FEE:9900,PARTNER_JOINING:199900};
  let amount=fixed[purpose];
  if(!amount&&["PROJECT_ADVANCE","PROJECT_MILESTONE","PROJECT_FINAL"].includes(purpose))amount=Math.round(Number(b?.amountRupees)*100);
@@ -194,7 +197,9 @@ async function razorpayWebhook(req,env){
   const payment=event.payload?.payment?.entity,order=event.payload?.order?.entity;
   const orderId=payment?.order_id||order?.id,paymentRef=payment?.id||null;
   if(orderId){
+   const pay=await env.DB.prepare("SELECT id,booking_id,purpose FROM payments WHERE provider='RAZORPAY' AND provider_order_id=?").bind(orderId).first();
    await env.DB.prepare("UPDATE payments SET status='CAPTURED',provider_payment_id=?,paid_at=datetime('now') WHERE provider='RAZORPAY' AND provider_order_id=?").bind(paymentRef,orderId).run();
+   if(pay?.purpose==="PARTNER_JOINING"&&pay.booking_id?.startsWith("PARTNER:")){const appId=pay.booking_id.slice(8);await env.DB.batch([env.DB.prepare("UPDATE partner_applications SET joining_fee_status='PAID' WHERE id=?").bind(appId),env.DB.prepare("UPDATE partners SET status='ACTIVE' WHERE application_id=?").bind(appId)]);}
    await env.DB.prepare("UPDATE payment_webhook_events SET processing_status='PROCESSED',processed_at=datetime('now') WHERE provider_event_id=?").bind(eventId).run();
   }
  }else{
