@@ -15,7 +15,7 @@
 <div id="booking" class="tabContent"><h3>Site Visit Booking Request</h3><p class="muted">Request जमा होने पर LGM टीम आपसे संपर्क करेगी। ₹99 payment confirmation के बाद visit आगे बढ़ेगी।</p><form id="bookingForm"><div class="grid"><div class="field"><label>पूरा नाम *</label><input name="customerName" required></div><div class="field"><label>Mobile Number *</label><input name="phone" inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" required></div><div class="field"><label>Service *</label><select name="service" id="serviceSelect" required></select></div><div class="field"><label>Area / PIN Code *</label><input name="area" required></div></div><div class="field"><label>पूरा Address *</label><textarea name="address" required></textarea></div><div class="field"><label>काम की जानकारी</label><textarea name="details"></textarea></div><button class="btn">Submit Booking Request</button></form><div id="bookingMsg" class="notice hide" style="margin-top:12px"></div></div>
 <div id="customer" class="tabContent hide"><h3>Customer Portal</h3><p class="muted">अपने registered mobile से login के लिए OTP backend/provider setup जरूरी है। Demo में booking request ID से status देखा जा सकता है।</p><div class="field"><label>Booking Request ID</label><input id="customerBookingId" placeholder="जैसे LGM-... "></div><button class="btn" onclick="lookupBooking()">Check Booking</button><div id="customerResult" style="margin-top:12px"></div><div class="notice">Customer account में approved quotation, PDF invoice, receipts, payment history, balance, tracking और reviews backend चालू होने पर उपलब्ध होंगे।</div></div>
 <div id="partner" class="tabContent hide"><h3>Partner Registration</h3><p class="muted">पहले application और interview होगा। Admin approval के बाद ही ₹1,999 joining fee का payment link भेजा जाएगा।</p><form id="partnerForm"><div class="grid"><div class="field"><label>पूरा नाम *</label><input name="name" required></div><div class="field"><label>Mobile *</label><input name="phone" pattern="[6-9][0-9]{9}" maxlength="10" required></div><div class="field"><label>काम का अनुभव (साल)</label><input name="experience" type="number" min="0"></div><div class="field"><label>मुख्य Skill *</label><select name="skill" required><option value="">Select</option><option>Interior & Renovation</option><option>Painting</option><option>Carpentry</option><option>Electrician</option><option>Plumbing</option><option>Tiles & Flooring</option><option>False Ceiling</option><option>Waterproofing</option><option>Cleaning</option></select></div></div><div class="field"><label>काम का Area *</label><input name="area" required></div><div class="field"><label>Email (Partner Login के लिए) *</label><input name="email" type="email" required></div><button class="btn">Apply as Partner</button></form><div id="partnerMsg" class="notice hide" style="margin-top:12px"></div><div class="panel" style="margin-top:16px"><h3>Approved Partner Job Panel</h3><p class="muted">Approved और joining fee paid partner, Cloudflare Access login के बाद assigned jobs और location share कर सकता है।</p><button class="btn dark" type="button" onclick="loadPartnerJobs()">My Assigned Jobs</button><div id="partnerJobs" style="margin-top:12px"></div></div></div>
-<div id="admin" class="tabContent hide"><h3>Admin Dashboard</h3><div class="notice danger">Admin API पर Cloudflare Access login और allowlisted admin email जरूरी है। केवल इस tab को खोलना admin access नहीं देता।</div><button class="btn dark" onclick="loadAdmin()">Load Admin Summary</button><div id="adminResult" style="margin-top:14px"></div><p class="muted">यह प्रारंभिक सुरक्षित summary है। विस्तृत admin controls चरणबद्ध रूप से जोड़े जा रहे हैं।</p></div>
+<div id="admin" class="tabContent hide"><h3>Admin Dashboard</h3><div class="notice danger">Admin API पर Cloudflare Access login और allowlisted admin email जरूरी है। केवल इस tab को खोलना admin access नहीं देता।</div><button class="btn dark" onclick="loadAdmin()">Load Admin Summary</button><div id="adminResult" style="margin-top:14px"></div><div class="grid" style="margin-top:14px"><button class="btn" type="button" onclick="loadAdminBookings()">Bookings देखें</button><button class="btn" type="button" onclick="loadAdminPartners()">Partner Applications</button></div><div id="adminWork" style="margin-top:14px"></div><p class="muted">यह प्रारंभिक सुरक्षित summary है। Customer OTP, quotation customer approval और payment configuration अभी आवश्यक हैं।</p></div>
 </section>
 <section class="section"><h2>Booking और Payment Process</h2><div class="grid"><div class="stat"><b>01</b><span>Customer ₹99 site visit request और fee</span></div><div class="stat"><b>02</b><span>Admin partner assign करता है</span></div><div class="stat"><b>03</b><span>Site visit और quotation तैयार</span></div><div class="stat"><b>04</b><span>Customer quotation approve करता है</span></div><div class="stat"><b>35%</b><span>काम शुरू होने से पहले online advance</span></div><div class="stat"><b>45%</b><span>50% काम पूरा होने पर online payment</span></div><div class="stat"><b>20%</b><span>काम पूरा + customer OTP के बाद</span></div><div class="stat"><b>20%</b><span>LGM commission केवल labour/service charge पर</span></div></div></section>
 </main><div class="footer">© LGM Interior • Delhi • 7703907019 • interiorlgm@gmail.com</div>
@@ -49,6 +49,47 @@ async function updatePartnerJob(bookingId){
  if(!status)return;
  try{await api('/partner/bookings/'+encodeURIComponent(bookingId),{method:'PATCH',body:JSON.stringify({status})});loadPartnerJobs()}
  catch(e){alert(e.message)}
+}
+async function loadAdminBookings(){
+ const el=document.getElementById('adminWork');
+ try{const r=await api('/admin/bookings');if(!r.bookings.length){el.innerHTML='<div class="notice">अभी booking नहीं है।</div>';return}
+ el.innerHTML='<h3>Bookings</h3>'+r.bookings.map(b=>`<div class="panel" style="margin:10px 0"><b>${esc(b.id)}</b><p>${esc(b.customer_name)} • ${esc(b.phone)}</p><p>${esc(b.service)} • ${esc(b.area)} | ${esc(b.status)}</p><button class="btn" type="button" onclick="adminUpdateBooking('${esc(b.id)}')">Update Status</button><button class="btn dark" type="button" onclick="adminAssignPartner('${esc(b.id)}')">Assign Partner</button><button class="btn" type="button" onclick="adminShowLocation('${esc(b.id)}')">Latest Location</button><button class="btn" type="button" onclick="adminCreateQuote('${esc(b.id)}')">Create Quotation</button></div>`).join('')}
+ catch(e){el.innerHTML='<div class="notice">Admin access required: '+esc(e.message)+'</div>'}
+}
+async function adminUpdateBooking(id){
+ const status=prompt('Status: NEW_BOOKING, VISIT_FEE_PENDING, VISIT_SCHEDULED, VISIT_COMPLETED, QUOTATION_SENT, IN_PROGRESS, MILESTONE_DUE, COMPLETED, CANCELLED');
+ if(!status)return;
+ try{await api('/admin/bookings/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status})});loadAdminBookings()}catch(e){alert(e.message)}
+}
+async function loadAdminPartners(){
+ const el=document.getElementById('adminWork');
+ try{const r=await api('/admin/partners');if(!r.applications.length){el.innerHTML='<div class="notice">अभी partner application नहीं है।</div>';return}
+ el.innerHTML='<h3>Partner Applications</h3>'+r.applications.map(p=>`<div class="panel" style="margin:10px 0"><b>${esc(p.name)}</b><p>${esc(p.phone)} • ${esc(p.skill)} • ${esc(p.area)}</p><p>Status: ${esc(p.status)} | Joining: ${esc(p.joining_fee_status)}</p><button class="btn" type="button" onclick="adminInterview('${esc(p.id)}')">Record Interview</button><button class="btn dark" type="button" onclick="adminApprovePartner('${esc(p.id)}')">Approve Partner</button></div>`).join('')}
+ catch(e){el.innerHTML='<div class="notice">Admin access required: '+esc(e.message)+'</div>'}
+}
+async function adminInterview(id){
+ const status=prompt('Interview result: SCHEDULED, PASSED, FAILED, RESCHEDULED');
+ if(!status)return;const notes=prompt('Interview notes (optional)')||'';
+ try{await api('/admin/partners/'+encodeURIComponent(id)+'/interview',{method:'POST',body:JSON.stringify({status,notes})});loadAdminPartners()}catch(e){alert(e.message)}
+}
+async function adminApprovePartner(id){
+ if(!confirm('Interview PASSED hone ke baad hi approve karein. Continue?'))return;
+ try{const r=await api('/admin/partners/'+encodeURIComponent(id)+'/approve',{method:'PATCH'});alert('Approved. Partner ID: '+r.partnerId+'. Joining fee ₹1999 due.');loadAdminPartners()}catch(e){alert(e.message)}
+}
+async function adminAssignPartner(bookingId){
+ const partnerId=prompt('Active partner ID डालें:');if(!partnerId)return;
+ try{await api('/admin/bookings/'+encodeURIComponent(bookingId)+'/assign-partner',{method:'POST',body:JSON.stringify({partnerId})});alert('Partner assigned.');loadAdminBookings()}catch(e){alert(e.message)}
+}
+async function adminShowLocation(bookingId){
+ const el=document.getElementById('adminWork');
+ try{const r=await api('/admin/bookings/'+encodeURIComponent(bookingId)+'/location');el.insertAdjacentHTML('afterbegin',`<div class="notice">Latest GPS: ${esc(r.latitude)}, ${esc(r.longitude)} | Accuracy: ${esc(r.accuracy_m)}m | ${esc(r.recorded_at)} <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${encodeURIComponent(r.latitude)}&mlon=${encodeURIComponent(r.longitude)}#map=17/${encodeURIComponent(r.latitude)}/${encodeURIComponent(r.longitude)}">Map खोलें</a></div>`)}catch(e){el.insertAdjacentHTML('afterbegin','<div class="notice">'+esc(e.message)+'</div>')}
+}
+async function adminCreateQuote(bookingId){
+ const description=prompt('Work item का नाम लिखें:');if(!description)return;
+ const quantity=Number(prompt('Quantity (उदा. 1 या 100):','1'));const unitRateRupees=Number(prompt('Rate ₹ में:','0'));
+ if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(unitRateRupees)||unitRateRupees<0)return alert('Quantity या rate सही नहीं है।');
+ const kind=prompt('Type: LABOUR या MATERIAL','LABOUR')||'LABOUR';
+ try{const q=await api('/admin/quotations',{method:'POST',body:JSON.stringify({bookingId,items:[{description,quantity,unit:'item',unitRateRupees,kind}]})});alert('Quotation draft saved. ID: '+q.id+' | Total ₹'+q.totalRupees+'. Customer approval/login integration अभी बाकी है.')}catch(e){alert(e.message)}
 }
 async function loadAdmin(){let el=document.getElementById('adminResult');try{let r=await api('/admin/summary');el.innerHTML=`<div class="grid">${Object.entries(r).map(([k,v])=>`<div class="stat"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('')}</div>`}catch(e){el.innerHTML='<div class="notice">Admin login नहीं मिला। पहले Cloudflare Access से authorized admin email के साथ login करें।</div>'}}
 </script></body></html>
