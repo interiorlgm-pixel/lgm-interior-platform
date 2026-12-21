@@ -39,3 +39,17 @@ CREATE TABLE IF NOT EXISTS call_sessions (
  FOREIGN KEY(partner_id) REFERENCES partners(id)
 );
 CREATE INDEX IF NOT EXISTS idx_call_sessions_booking_created ON call_sessions(booking_id,created_at);
+
+-- Photo metadata only; image bytes belong in private object storage (R2), never public URLs.
+CREATE TABLE IF NOT EXISTS work_photos (
+ id TEXT PRIMARY KEY,
+ booking_id TEXT NOT NULL,
+ partner_id TEXT NOT NULL,
+ photo_stage TEXT NOT NULL CHECK(photo_stage IN ('BEFORE','PROGRESS','AFTER')),
+ object_key TEXT NOT NULL,
+ mime_type TEXT NOT NULL,
+ uploaded_at TEXT NOT NULL,
+ FOREIGN KEY(booking_id) REFERENCES bookings(id),
+ FOREIGN KEY(partner_id) REFERENCES partners(id)
+);
+CREATE INDEX IF NOT EXISTS idx_work_photos_booking_stage ON work_photos(booking_id,photo_stage);
