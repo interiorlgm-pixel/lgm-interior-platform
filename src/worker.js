@@ -63,12 +63,45 @@ async function api(req,env,url){
  }
  if(method==="POST"&&pathname==="/api/partners/apply"){
   const b=await readJson(req);
-  if(!b||clean(b.name,100).length<2||!validPhone(b.phone)||!clean(b.skill,100)||!clean(b.area,120))return text("Name, valid mobile, skill and work area are required.");
+  const email=clean(b?.email,254).toLowerCase();
+  if(!b||clean(b.name,100).length<2||!validPhone(b.phone)||!/^\S+@\S+\.\S+$/.test(email)||!clean(b.skill,100)||!clean(b.area,120))return text("Name, valid mobile, valid email, skill and work area are required.");
   const applicationId=id("LGM-P");
-  await db.prepare("INSERT INTO partner_applications(id,name,phone,experience,skill,area,status,created_at) VALUES(?,?,?,?,?,?,'APPLIED',datetime('now'))").bind(applicationId,clean(b.name,100),String(b.phone),Math.max(0,Math.min(60,Number(b.experience)||0)),clean(b.skill,100),clean(b.area,120)).run();
+  await db.prepare("INSERT INTO partner_applications(id,name,phone,experience,skill,area,email,status,created_at) VALUES(?,?,?,?,?,?,?,'APPLIED',datetime('now'))").bind(applicationId,clean(b.name,100),String(b.phone),Math.max(0,Math.min(60,Number(b.experience)||0)),clean(b.skill,100),clean(b.area,120),email).run();
   return json({id:applicationId,status:"APPLIED",message:"Application received. Interview is next; joining fee is due only after interview pass and admin approval."},201);
  }
  if(method==="POST"&&pathname==="/api/payments/razorpay/webhook")return razorpayWebhook(req,env);
+ if(pathname.startsWith("/api/partner/")){
+  const claims=await accessClaims(req,env);
+  if(!claims?.email)return text("Partner login required. Sign in through the configured Cloudflare Access policy.",401);
+  const email=clean(claims.email,254).toLowerCase();
+  const partner=await db.prepare("SELECT id,name,status FROM partners WHERE lower(email)=?").bind(email).first();
+  if(!partner)return text("No LGM partner account is linked to this verified email.",403);
+  if(partner.status!=="ACTIVE")return text("Partner account is not active. Confirm interview approval and joining fee payment.",403);
+  if(method==="GET"&&pathname==="/api/partner/bookings"){
+   const rows=await db.prepare("SELECT id,service,area,status,created_at FROM bookings WHERE assigned_partner_id=? ORDER BY created_at DESC LIMIT 100").bind(partner.id).all();
+   return json({bookings:rows.results});
+  }
+  if(method==="PATCH"&&pathname.startsWith("/api/partner/bookings/")){
+   const bookingId=decodeURIComponent(pathname.split("/").pop()),b=await readJson(req);
+   const allowed=["WORK_ACCEPTED","EN_ROUTE","ARRIVED","WORK_STARTED","WORK_PAUSED","WORK_RESUMED","WORK_COMPLETED"];
+   if(!b||!allowed.includes(b.status))return text("Invalid partner job status.");
+   const booking=await db.prepare("SELECT status FROM bookings WHERE id=? AND assigned_partner_id=?").bind(bookingId,partner.id).first();
+   if(!booking)return text("This booking is not assigned to your partner account.",403);
+   await db.prepare("UPDATE bookings SET status=?,updated_at=datetime('now') WHERE id=?").bind(b.status,bookingId).run();
+   await db.prepare("INSERT INTO booking_status_history(id,booking_id,old_status,new_status,changed_by_role,changed_by_id,note,created_at) VALUES(?,?,?,?,'PARTNER',?,?,datetime('now'))").bind(id("HIS"),bookingId,booking.status,b.status,partner.id,clean(b.note,500)).run();
+   return json({bookingId,status:b.status});
+  }
+  if(method==="POST"&&pathname.startsWith("/api/partner/bookings/")&&pathname.endsWith("/location")){
+   const bookingId=decodeURIComponent(pathname.split("/")[4]),b=await readJson(req);
+   const booking=await db.prepare("SELECT id FROM bookings WHERE id=? AND assigned_partner_id=?").bind(bookingId,partner.id).first();
+   if(!booking)return text("This booking is not assigned to your partner account.",403);
+   const lat=Number(b?.latitude),lng=Number(b?.longitude),accuracy=b?.accuracyM==null?null:Number(b.accuracyM);
+   if(!Number.isFinite(lat)||lat< -90||lat>90||!Number.isFinite(lng)||lng< -180||lng>180||(accuracy!==null&&(!Number.isFinite(accuracy)||accuracy<0||accuracy>10000)))return text("Valid GPS coordinates and accuracy are required.");
+   await db.prepare("INSERT INTO partner_location_updates(booking_id,partner_id,latitude,longitude,accuracy_m,recorded_at) VALUES(?,?,?,?,?,datetime('now'))").bind(bookingId,partner.id,lat,lng,accuracy).run();
+   return json({recorded:true,bookingId});
+  }
+  return text("Partner API route not found.",404);
+ }
  if(pathname.startsWith("/api/admin/")){
   const auth=await requireAdmin(req,env);if(auth.response)return auth.response;
   const actor=auth.email;
@@ -97,6 +130,22 @@ async function api(req,env,url){
    await audit(db,actor,"BOOKING_STATUS_CHANGED","booking",bookingId,b.status);
    return json({id:bookingId,status:b.status});
   }
+  if(method==="POST"&&pathname.startsWith("/api/admin/bookings/")&&pathname.endsWith("/assign-partner")){
+   const bookingId=decodeURIComponent(pathname.split("/")[4]),b=await readJson(req),partnerId=clean(b?.partnerId,100);
+   const booking=await db.prepare("SELECT id,status FROM bookings WHERE id=?").bind(bookingId).first();
+   const partner=await db.prepare("SELECT id,status FROM partners WHERE id=?").bind(partnerId).first();
+   if(!booking)return text("Booking not found.",404);
+   if(!partner||partner.status!=="ACTIVE")return text("Only an active, fee-paid partner can be assigned.",409);
+   await db.prepare("UPDATE bookings SET assigned_partner_id=?,updated_at=datetime('now') WHERE id=?").bind(partnerId,bookingId).run();
+   await db.prepare("INSERT INTO booking_status_history(id,booking_id,old_status,new_status,changed_by_role,changed_by_id,note,created_at) VALUES(?,?,? ,?,'ADMIN',?,'Partner assigned',datetime('now'))").bind(id("HIS"),bookingId,booking.status,booking.status,actor).run();
+   await audit(db,actor,"PARTNER_ASSIGNED","booking",bookingId,partnerId);
+   return json({bookingId,partnerId,assigned:true});
+  }
+  if(method==="GET"&&pathname.startsWith("/api/admin/bookings/")&&pathname.endsWith("/location")){
+   const bookingId=decodeURIComponent(pathname.split("/")[4]);
+   const loc=await db.prepare("SELECT l.latitude,l.longitude,l.accuracy_m,l.recorded_at,p.name AS partner_name FROM partner_location_updates l JOIN partners p ON p.id=l.partner_id WHERE l.booking_id=? ORDER BY l.recorded_at DESC LIMIT 1").bind(bookingId).first();
+   return loc?json(loc):text("No partner location has been shared for this booking yet.",404);
+  }
   if(method==="GET"&&pathname==="/api/admin/partners"){
    const rows=await db.prepare("SELECT id,name,phone,experience,skill,area,status,joining_fee_status,created_at FROM partner_applications ORDER BY created_at DESC LIMIT 200").all();
    return json({applications:rows.results});
@@ -120,7 +169,7 @@ async function api(req,env,url){
    const partnerId=id("LGM-PT");
    await db.batch([
     db.prepare("UPDATE partner_applications SET status='APPROVED',joining_fee_status='DUE',reviewed_at=datetime('now') WHERE id=?").bind(appId),
-    db.prepare("INSERT INTO partners(id,application_id,name,phone,status,created_at) VALUES(?,?,?,?,'PENDING_FEE',datetime('now'))").bind(partnerId,appId,app.name,app.phone)
+    db.prepare("INSERT INTO partners(id,application_id,name,phone,status,email,created_at) VALUES(?,?,?,?,'PENDING_FEE',?,datetime('now'))").bind(partnerId,appId,app.name,app.phone,app.email)
    ]);
    await audit(db,actor,"PARTNER_APPROVED_JOINING_FEE_DUE","partner_application",appId,partnerId);
    return json({applicationId:appId,partnerId,status:"APPROVED",joiningFeePaise:199900});
