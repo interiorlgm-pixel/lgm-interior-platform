@@ -47,6 +47,18 @@ footer{text-align:center;padding:26px 15px;color:var(--muted);font-size:12px}a{c
   <div id="paintResult" class="notice hide" aria-live="polite"></div>
   <p class="muted" style="margin-top:10px">Calculation area: Carpet area × 3.9. Final quote after site measurement.</p>
  </section>
+ <section class="section panel" id="waterproofingCalculator">
+  <div class="sectionTitle"><h2>Waterproofing Rate Calculator</h2><span class="tag">LGM INTERIOR</span></div>
+  <p class="muted">Terrace, bathroom या wall waterproofing का अनुमानित खर्च निकालें।</p>
+  <div class="grid">
+   <div class="field"><label>Waterproofing Service</label><select id="waterType" onchange="updateWaterFields()"><option value="terrace">Terrace Waterproofing</option><option value="bathroom">Bathroom Waterproofing</option><option value="wall">Wall Waterproofing</option></select></div>
+   <div class="field"><label id="waterAreaLabel">Area (sq.ft.)</label><input id="waterArea" type="number" min="1" step="0.1" placeholder="Area in sq.ft."></div>
+   <div class="field hide" id="waterWallsField"><label>Number of Walls</label><input id="waterWalls" type="number" min="1" step="1" value="1"></div>
+  </div>
+  <button class="btn" type="button" onclick="calculateWaterproofing()">Calculate Waterproofing Cost</button>
+  <div id="waterResult" class="notice hide" aria-live="polite"></div>
+  <p class="muted" style="margin-top:10px">Terrace: ₹28/sq.ft. (Asian Paints Damp Proof, 2 coats; material + labour; surface cleaning and base preparation included). Bathroom: ₹50/sq.ft. (Dr. Fixit URP; material + labour). Old tile removal extra. Wall: up to 40 sq.ft. ₹2,400 per wall; above 40 sq.ft. ₹60/sq.ft. on full wall area. Wall material inclusion to be confirmed in final quote.</p>
+ </section>
  <section class="section portalShell">
   <div class="portalNav">
    <button class="navBtn" data-portal="booking" onclick="openPortal('booking')">New Booking</button>
@@ -103,6 +115,26 @@ function calculatePaint(){
  const money=n=>'₹'+Math.round(n).toLocaleString('en-IN');
  result.className='notice success';
  result.innerHTML='<b>Estimated Paint Cost: '+money(low)+' – '+money(high)+'</b><br>Estimated calculation area: '+paintArea.toLocaleString('en-IN',{maximumFractionDigits:1})+' sq.ft.<br>Rate: ₹'+rate[0]+'–₹'+rate[1]+' / sq.ft.<br><small>Final quote after site measurement.</small>';
+ result.classList.remove('hide');
+}
+function updateWaterFields(){
+ const type=document.getElementById('waterType').value;
+ document.getElementById('waterWallsField').classList.toggle('hide',type!=='wall');
+ document.getElementById('waterAreaLabel').textContent=type==='wall'?'Area per wall (sq.ft.)':'Area (sq.ft.)';
+ document.getElementById('waterArea').placeholder=type==='wall'?'Wall area in sq.ft.':'Area in sq.ft.';
+}
+function calculateWaterproofing(){
+ const type=document.getElementById('waterType').value;
+ const area=Number(document.getElementById('waterArea').value);
+ const walls=Math.max(1,Math.floor(Number(document.getElementById('waterWalls').value)||1));
+ const result=document.getElementById('waterResult');
+ if(!Number.isFinite(area)||area<=0){result.className='notice warn';result.textContent='कृपया सही area (sq.ft.) भरें।';result.classList.remove('hide');return}
+ let total=0,description='';
+ if(type==='terrace'){total=area*28;description='₹28/sq.ft. • Asian Paints Damp Proof • 2 coats • material + labour included; surface cleaning and base preparation included.'}
+ else if(type==='bathroom'){total=area*50;description='₹50/sq.ft. • Dr. Fixit URP • material + labour included. Old tile removal extra.'}
+ else{const perWall=area<=40?2400:area*60;total=perWall*walls;description=(area<=40?'₹2,400 per wall (up to 40 sq.ft.)':'₹60/sq.ft. on the full wall area (above 40 sq.ft.)')+' • '+walls+' wall(s). Material inclusion to be confirmed in final quote.'}
+ result.className='notice success';
+ result.innerHTML='<b>Estimated Waterproofing Cost: ₹'+Math.round(total).toLocaleString('en-IN')+'</b><br>'+area.toLocaleString('en-IN',{maximumFractionDigits:1})+' sq.ft.'+(type==='wall'?' per wall':' total area')+'<br>'+description+'<br><small>Final quote after site measurement.</small>';
  result.classList.remove('hide');
 }
 function openPortal(id){document.querySelectorAll('.portal').forEach(function(x){x.classList.toggle('active',x.id===id)});document.querySelectorAll('.navBtn').forEach(function(x){x.classList.toggle('active',x.dataset.portal===id)});if(id==='booking'||id==='customer'||id==='partner'||id==='admin'){document.querySelector('.portalShell').scrollIntoView({behavior:'smooth',block:'start'})}}
