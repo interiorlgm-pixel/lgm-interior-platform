@@ -168,7 +168,7 @@ async function createRazorpayOrder(req,env,actor){
  if(!env.RAZORPAY_KEY_ID||!env.RAZORPAY_KEY_SECRET)return text("Razorpay is not configured. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET as Worker secrets.",503);
  const b=await readJson(req),purpose=clean(b?.purpose,40),rawId=clean(b?.bookingId||b?.applicationId,100);
  let bookingId=rawId;
- if(purpose==="PARTNER_JOINING"){const app=await env.DB.prepare("SELECT id,status,joining_fee_status FROM partner_applications WHERE id=?").bind(rawId).first();if(!app||app.status!=="APPROVED"||app.joining_fee_status!=="DUE")return text("Partner joining fee is available only after interview pass and admin approval.",409);bookingId="PARTNER:"+rawId;}
+ if(purpose==="PARTNER_JOINING"){const app=await env.DB.prepare("SELECT id,status,joining_fee_status FROM partner_applications WHERE id=?").bind(rawId).first();if(!app||app.status!=="APPROVED"||app.joining_fee_status!=="DUE")return text("Partner joining fee is available only after interview pass and admin approval.",409);bookingId=null;}
  else if(!bookingId)return text("Booking ID is required for project/site-visit payments.");
  const fixed={VISIT_FEE:9900,PARTNER_JOINING:199900};
  let amount=fixed[purpose];
@@ -178,7 +178,7 @@ async function createRazorpayOrder(req,env,actor){
  const response=await fetch("https://api.razorpay.com/v1/orders",{method:"POST",headers:{authorization:"Basic "+btoa(env.RAZORPAY_KEY_ID+":"+env.RAZORPAY_KEY_SECRET),"content-type":"application/json"},body:JSON.stringify({amount,currency:"INR",receipt,notes:{purpose,booking_id:bookingId}})});
  const order=await response.json();if(!response.ok)return json({error:"Razorpay order creation failed",providerCode:order.error?.code||"PROVIDER_ERROR"},502);
  const paymentId=id("LGM-PAY");
- await env.DB.prepare("INSERT INTO payments(id,booking_id,purpose,amount_paise,provider,provider_order_id,status,created_at) VALUES(?,?,?,?,? ,?,'CREATED',datetime('now'))").bind(paymentId,bookingId||null,purpose,amount,"RAZORPAY",order.id).run();
+ await env.DB.prepare("INSERT INTO payments(id,booking_id,partner_application_id,purpose,amount_paise,provider,provider_order_id,status,created_at) VALUES(?,?,?,?,?,?,?,'CREATED',datetime('now'))").bind(paymentId,bookingId,purpose==="PARTNER_JOINING"?rawId:null,purpose,amount,"RAZORPAY",order.id).run();
  await audit(env.DB,actor,"PAYMENT_ORDER_CREATED","payment",paymentId,purpose);
  return json({paymentId,orderId:order.id,amount:order.amount,currency:order.currency,keyId:env.RAZORPAY_KEY_ID},201);
 }
@@ -197,9 +197,9 @@ async function razorpayWebhook(req,env){
   const payment=event.payload?.payment?.entity,order=event.payload?.order?.entity;
   const orderId=payment?.order_id||order?.id,paymentRef=payment?.id||null;
   if(orderId){
-   const pay=await env.DB.prepare("SELECT id,booking_id,purpose FROM payments WHERE provider='RAZORPAY' AND provider_order_id=?").bind(orderId).first();
+   const pay=await env.DB.prepare("SELECT id,booking_id,partner_application_id,purpose FROM payments WHERE provider='RAZORPAY' AND provider_order_id=?").bind(orderId).first();
    await env.DB.prepare("UPDATE payments SET status='CAPTURED',provider_payment_id=?,paid_at=datetime('now') WHERE provider='RAZORPAY' AND provider_order_id=?").bind(paymentRef,orderId).run();
-   if(pay?.purpose==="PARTNER_JOINING"&&pay.booking_id?.startsWith("PARTNER:")){const appId=pay.booking_id.slice(8);await env.DB.batch([env.DB.prepare("UPDATE partner_applications SET joining_fee_status='PAID' WHERE id=?").bind(appId),env.DB.prepare("UPDATE partners SET status='ACTIVE' WHERE application_id=?").bind(appId)]);}
+   if(pay?.purpose==="PARTNER_JOINING"&&pay.partner_application_id){const appId=pay.partner_application_id;await env.DB.batch([env.DB.prepare("UPDATE partner_applications SET joining_fee_status='PAID' WHERE id=?").bind(appId),env.DB.prepare("UPDATE partners SET status='ACTIVE' WHERE application_id=?").bind(appId)]);}
    await env.DB.prepare("UPDATE payment_webhook_events SET processing_status='PROCESSED',processed_at=datetime('now') WHERE provider_event_id=?").bind(eventId).run();
   }
  }else{
