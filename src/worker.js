@@ -17,12 +17,12 @@ async function accessClaims(request,env){
     const decode=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
     const header=JSON.parse(new TextDecoder().decode(decode(head)));
     const claims=JSON.parse(new TextDecoder().decode(decode(payload)));
-    if(claims.iss!==`https://${domain}`||!Array.isArray(claims.aud)||!claims.aud.includes(audience)||claims.exp*1000<Date.now())return null;
+    if(claims.iss!==`https://${domain}`||!Array.isArray(claims.aud)||!claims.aud.includes(audience)||claims.exp*1000<Date.now()||(claims.nbf&&claims.nbf*1000>Date.now()+60000))return null;
     if(!accessKeysCache||accessKeysCache.exp<Date.now()){
       const response=await fetch(`https://${domain}/cdn-cgi/access/certs`);
       if(!response.ok)return null;
       const body=await response.json();
-      accessKeysCache={keys:body.public_certs||[],exp:Date.now()+300000};
+      accessKeysCache={keys:body.keys||[],exp:Date.now()+300000};
     }
     const jwk=accessKeysCache.keys.find(k=>k.kid===header.kid);
     if(!jwk||header.alg!=="RS256")return null;
@@ -242,13 +242,14 @@ async function razorpayWebhook(req,env){
  if(!eventId)return text("Webhook event ID missing.");
  const inserted=await env.DB.prepare("INSERT OR IGNORE INTO payment_webhook_events(provider_event_id,provider,event_type,created_at) VALUES(?,'RAZORPAY',?,datetime('now'))").bind(eventId,eventType).run();
  if(!inserted.meta?.changes)return json({received:true,duplicate:true});
- if(eventType==="payment.captured"||eventType==="order.paid"){
+ if(eventType==="payment.captured"){
   const payment=event.payload?.payment?.entity,order=event.payload?.order?.entity;
   const orderId=payment?.order_id||order?.id,paymentRef=payment?.id||null;
   if(orderId){
-   const pay=await env.DB.prepare("SELECT id,booking_id,partner_application_id,purpose FROM payments WHERE provider='RAZORPAY' AND provider_order_id=?").bind(orderId).first();
+   const pay=await env.DB.prepare("SELECT id,booking_id,partner_application_id,purpose,amount_paise FROM payments WHERE provider='RAZORPAY' AND provider_order_id=?").bind(orderId).first();
+   if(!pay||Number(payment?.amount)!==Number(pay.amount_paise)||payment?.currency!=="INR"||payment?.status!=="captured"){await env.DB.prepare("UPDATE payment_webhook_events SET processing_status='FAILED',processed_at=datetime('now') WHERE provider_event_id=?").bind(eventId).run();return text("Payment amount, currency or capture status does not match the stored order.",409);}
    await env.DB.prepare("UPDATE payments SET status='CAPTURED',provider_payment_id=?,paid_at=datetime('now') WHERE provider='RAZORPAY' AND provider_order_id=?").bind(paymentRef,orderId).run();
-   if(pay?.purpose==="PARTNER_JOINING"&&pay.partner_application_id){const appId=pay.partner_application_id;await env.DB.batch([env.DB.prepare("UPDATE partner_applications SET joining_fee_status='PAID' WHERE id=?").bind(appId),env.DB.prepare("UPDATE partners SET status='ACTIVE' WHERE application_id=?").bind(appId)]);}
+   if(pay.purpose==="PARTNER_JOINING"&&pay.partner_application_id){const appId=pay.partner_application_id;await env.DB.batch([env.DB.prepare("UPDATE partner_applications SET joining_fee_status='PAID' WHERE id=?").bind(appId),env.DB.prepare("UPDATE partners SET status='ACTIVE' WHERE application_id=?").bind(appId)]);}
    await env.DB.prepare("UPDATE payment_webhook_events SET processing_status='PROCESSED',processed_at=datetime('now') WHERE provider_event_id=?").bind(eventId).run();
   }
  }else{
