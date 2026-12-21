@@ -219,6 +219,11 @@ async function createRazorpayOrder(req,env,actor){
  let bookingId=rawId;
  if(purpose==="PARTNER_JOINING"){const app=await env.DB.prepare("SELECT id,status,joining_fee_status FROM partner_applications WHERE id=?").bind(rawId).first();if(!app||app.status!=="APPROVED"||app.joining_fee_status!=="DUE")return text("Partner joining fee is available only after interview pass and admin approval.",409);bookingId=null;}
  else if(!bookingId)return text("Booking ID is required for project/site-visit payments.");
+ if(purpose!=="PARTNER_JOINING"){
+  const booking=await env.DB.prepare("SELECT id,visit_fee_status FROM bookings WHERE id=?").bind(bookingId).first();
+  if(!booking)return text("Booking not found.",404);
+  if(purpose==="VISIT_FEE"&&booking.visit_fee_status==="PAID")return text("The ₹99 site visit fee is already paid.",409);
+ }
  const fixed={VISIT_FEE:9900,PARTNER_JOINING:199900};
  let amount=fixed[purpose];
  if(!amount&&["PROJECT_ADVANCE","PROJECT_MILESTONE","PROJECT_FINAL"].includes(purpose))amount=Math.round(Number(b?.amountRupees)*100);
