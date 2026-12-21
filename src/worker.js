@@ -249,6 +249,10 @@ async function razorpayWebhook(req,env){
    const pay=await env.DB.prepare("SELECT id,booking_id,partner_application_id,purpose,amount_paise FROM payments WHERE provider='RAZORPAY' AND provider_order_id=?").bind(orderId).first();
    if(!pay||Number(payment?.amount)!==Number(pay.amount_paise)||payment?.currency!=="INR"||payment?.status!=="captured"){await env.DB.prepare("UPDATE payment_webhook_events SET processing_status='FAILED',processed_at=datetime('now') WHERE provider_event_id=?").bind(eventId).run();return text("Payment amount, currency or capture status does not match the stored order.",409);}
    await env.DB.prepare("UPDATE payments SET status='CAPTURED',provider_payment_id=?,paid_at=datetime('now') WHERE provider='RAZORPAY' AND provider_order_id=?").bind(paymentRef,orderId).run();
+   if(pay.purpose==="VISIT_FEE"&&pay.booking_id){await env.DB.prepare("UPDATE bookings SET visit_fee_status='PAID',updated_at=datetime('now') WHERE id=?").bind(pay.booking_id).run();}
+   if(pay.booking_id&&pay.purpose==="PROJECT_ADVANCE"){await env.DB.prepare("UPDATE bookings SET advance_paid_paise=advance_paid_paise+?,updated_at=datetime('now') WHERE id=?").bind(pay.amount_paise,pay.booking_id).run();}
+   if(pay.booking_id&&pay.purpose==="PROJECT_MILESTONE"){await env.DB.prepare("UPDATE bookings SET milestone_paid_paise=milestone_paid_paise+?,updated_at=datetime('now') WHERE id=?").bind(pay.amount_paise,pay.booking_id).run();}
+   if(pay.booking_id&&pay.purpose==="PROJECT_FINAL"){await env.DB.prepare("UPDATE bookings SET final_paid_paise=final_paid_paise+?,updated_at=datetime('now') WHERE id=?").bind(pay.amount_paise,pay.booking_id).run();}
    if(pay.purpose==="PARTNER_JOINING"&&pay.partner_application_id){const appId=pay.partner_application_id;await env.DB.batch([env.DB.prepare("UPDATE partner_applications SET joining_fee_status='PAID' WHERE id=?").bind(appId),env.DB.prepare("UPDATE partners SET status='ACTIVE' WHERE application_id=?").bind(appId)]);}
    await env.DB.prepare("UPDATE payment_webhook_events SET processing_status='PROCESSED',processed_at=datetime('now') WHERE provider_event_id=?").bind(eventId).run();
   }
