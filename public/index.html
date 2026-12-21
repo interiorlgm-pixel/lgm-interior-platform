@@ -35,6 +35,18 @@ footer{text-align:center;padding:26px 15px;color:var(--muted);font-size:12px}a{c
   <aside class="heroSide"><small>Site Visit Fee</small><strong>₹99</strong><p>Site visit fee project bill से अलग है और adjust नहीं होगी। Booking request के बाद हमारी टीम आपसे संपर्क करेगी।</p></aside>
  </section>
  <section class="section"><div class="sectionTitle"><h2>हमारी Services</h2><span class="muted">Quality work • Professional service</span></div><div class="services" id="services"></div></section>
+ <section class="section panel" id="paintCalculator">
+  <div class="sectionTitle"><h2>Paint Rate Calculator</h2><span class="tag">LGM INTERIOR</span></div>
+  <p class="muted">अपने घर का अनुमानित पेंट खर्च तुरंत जानें।</p>
+  <div class="grid">
+   <div class="field"><label>Carpet Area (sq.ft.)</label><input id="paintCarpetArea" type="number" min="1" step="1" placeholder="जैसे 1000"></div>
+   <div class="field"><label>Painting Type</label><select id="paintType"><option value="fresh">Fresh Painting</option><option value="repaint">Repainting</option></select></div>
+   <div class="field"><label>Quality</label><select id="paintQuality"><option value="economy">Economy</option><option value="premium" selected>Premium</option><option value="luxury">Luxury</option></select></div>
+  </div>
+  <button class="btn" type="button" onclick="calculatePaint()">Calculate Paint Cost</button>
+  <div id="paintResult" class="notice hide" aria-live="polite"></div>
+  <p class="muted" style="margin-top:10px">Calculation area: Carpet area × 3.9. Final quote after site measurement.</p>
+ </section>
  <section class="section portalShell">
   <div class="portalNav">
    <button class="navBtn" data-portal="booking" onclick="openPortal('booking')">New Booking</button>
@@ -80,6 +92,19 @@ const services=[['🏠','Full Home Interior & Renovation'],['🎨','Home Paintin
 const esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
 document.getElementById('services').innerHTML=services.map(function(s){return '<article class="service"><span class="emoji">'+s[0]+'</span><h3>'+s[1]+'</h3><p>Delhi service request available</p></article>'}).join('');
 document.getElementById('serviceSelect').innerHTML='<option value="">Select Service</option>'+services.map(function(s){return '<option>'+s[1]+'</option>'}).join('');
+function calculatePaint(){
+ const carpet=Number(document.getElementById('paintCarpetArea').value);
+ const type=document.getElementById('paintType').value;
+ const quality=document.getElementById('paintQuality').value;
+ const result=document.getElementById('paintResult');
+ if(!Number.isFinite(carpet)||carpet<=0){result.className='notice warn';result.textContent='कृपया सही Carpet Area (sq.ft.) भरें।';result.classList.remove('hide');return}
+ const rates={fresh:{economy:[22,26],premium:[28,34],luxury:[36,45]},repaint:{economy:[12,15],premium:[18,22],luxury:[25,30]}};
+ const rate=rates[type][quality],paintArea=carpet*3.9,low=paintArea*rate[0],high=paintArea*rate[1];
+ const money=n=>'₹'+Math.round(n).toLocaleString('en-IN');
+ result.className='notice success';
+ result.innerHTML='<b>Estimated Paint Cost: '+money(low)+' – '+money(high)+'</b><br>Estimated calculation area: '+paintArea.toLocaleString('en-IN',{maximumFractionDigits:1})+' sq.ft.<br>Rate: ₹'+rate[0]+'–₹'+rate[1]+' / sq.ft.<br><small>Final quote after site measurement.</small>';
+ result.classList.remove('hide');
+}
 function openPortal(id){document.querySelectorAll('.portal').forEach(function(x){x.classList.toggle('active',x.id===id)});document.querySelectorAll('.navBtn').forEach(function(x){x.classList.toggle('active',x.dataset.portal===id)});if(id==='booking'||id==='customer'||id==='partner'||id==='admin'){document.querySelector('.portalShell').scrollIntoView({behavior:'smooth',block:'start'})}}
 async function api(path,opts){opts=opts||{};const response=await fetch('/api'+path,Object.assign({headers:Object.assign({'content-type':'application/json'},opts.headers||{})},opts));const data=await response.json().catch(function(){return {error:'Invalid server response'}});if(!response.ok)throw new Error(data.error||'Request failed');return data}
 document.getElementById('bookingForm').addEventListener('submit',async function(e){e.preventDefault();const msg=document.getElementById('bookingMsg');const data=Object.fromEntries(new FormData(e.target));try{const result=await api('/bookings',{method:'POST',body:JSON.stringify(data)});msg.className='notice success';msg.textContent='Booking request submit ho gayi. Aapki Request ID: '+result.id+'. LGM team aapse contact karegi.';e.target.reset()}catch(err){msg.className='notice error';msg.textContent='Booking abhi submit nahi ho saki. Kripya 77039 07019 par call karein. ('+err.message+')'}msg.classList.remove('hide')});
