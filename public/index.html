@@ -58,7 +58,7 @@ footer{color:#64786d}
 <body>
 <header>
  <div class="brand"><img src="/assets/lgm-logo.jpg" alt="LGM Interior logo" onerror="this.style.display='none'"></div>
- <div class="headerRight"><a class="call" href="tel:+917703907019">☎ 77039 07019</a><details class="profileMenu"><summary>👤 Profile</summary><div class="profileDropdown"><button type="button" onclick="openProfilePortal('customer')">Customer Dashboard</button><button type="button" onclick="openProfilePortal('partner')">Partner Dashboard</button></div></details><button class="btn gold" onclick="openPortal('booking')">Book Site Visit</button></div>
+ <div class="headerRight"><a class="call" href="tel:+917703907019">☎ 77039 07019</a><details class="profileMenu"><summary>👤 Profile</summary><div class="profileDropdown"><button type="button" onclick="openProfilePortal('customer')">Customer Dashboard</button><button type="button" onclick="openProfilePortal('partner')">Partner Dashboard</button></div></details><button class="btn gold" onclick="openPortal('quote')">Get a Quote</button></div>
 </header>
 <main class="wrap">
  <section class="hero">
@@ -93,6 +93,7 @@ footer{color:#64786d}
  <section class="section portalShell">
   <div class="portalNav">
    <button class="navBtn" data-portal="booking" onclick="openPortal('booking')">New Booking</button>
+   <button class="navBtn" data-portal="quote" onclick="openPortal('quote')">Get a Quote</button>
    <button class="navBtn active" data-portal="customer" onclick="openPortal('customer')">Customer Dashboard</button>
    <button class="navBtn" data-portal="partner" onclick="openPortal('partner')">Partner Dashboard</button>
    <button class="navBtn" data-portal="admin" onclick="openPortal('admin')">Admin Dashboard</button>
@@ -106,6 +107,19 @@ footer{color:#64786d}
     <div class="field"><label>Service *</label><select name="service" id="serviceSelect" required></select></div>
     <div class="field"><label>Area / PIN Code *</label><input name="area" required></div>
    </div><div class="field"><label>पूरा Address *</label><textarea name="address" required></textarea></div><div class="field"><label>काम की जानकारी (Optional)</label><textarea name="details"></textarea></div><button class="btn">Submit Booking Request</button></form><div id="bookingMsg" class="notice hide"></div>
+  </section>
+  <section id="quote" class="portal">
+   <div class="portalHead"><h2>Get a Project Quote</h2><span class="tag">QUOTE REQUEST</span></div>
+   <p class="muted">अपने काम की जानकारी भेजें। LGM टीम details review करके आपसे संपर्क करेगी और site measurement के बाद final quotation देगी।</p>
+   <form id="quoteForm"><div class="grid">
+    <div class="field"><label>पूरा नाम *</label><input name="customerName" autocomplete="name" required></div>
+    <div class="field"><label>Mobile Number *</label><input name="phone" inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" required></div>
+    <div class="field"><label>Service *</label><select name="service" id="quoteServiceSelect" required></select></div>
+    <div class="field"><label>Area / PIN Code *</label><input name="area" required></div>
+   </div><div class="field"><label>पूरा Address *</label><textarea name="address" required></textarea></div>
+   <div class="field"><label>काम का विवरण / अनुमानित Area / पसंद *</label><textarea name="details" placeholder="जैसे 2BHK painting, TV wall design, approx. area..." required></textarea></div>
+   <button class="btn">Submit Quote Request</button></form><div id="quoteMsg" class="notice hide" aria-live="polite"></div>
+   <div class="notice">ध्यान दें: यह quotation request है, final quotation नहीं। Final rate और amount site measurement तथा work details check करने के बाद confirm होंगे।</div>
   </section>
   <section id="customer" class="portal active">
    <div class="portalHead"><h2>Customer Dashboard</h2><span class="tag">MY PROJECT</span></div>
@@ -145,6 +159,7 @@ const services=[
 const esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
 document.getElementById('services').innerHTML=services.map(function(s){return '<article class="service"><img src="'+s[2]+'" alt="'+esc(s[1])+'" loading="lazy" onerror="this.style.display=\'none\'"><div class="serviceBody"><h3>'+s[1]+'</h3><p>Delhi service request available</p></div></article>'}).join('');
 document.getElementById('serviceSelect').innerHTML='<option value="">Select Service</option>'+services.map(function(s){return '<option>'+s[1]+'</option>'}).join('');
+document.getElementById('quoteServiceSelect').innerHTML='<option value="">Select Service</option>'+services.map(function(s){return '<option>'+s[1]+'</option>'}).join('');
 function calculatePaint(){
  const carpet=Number(document.getElementById('paintCarpetArea').value);
  const type=document.getElementById('paintType').value;
@@ -182,6 +197,7 @@ function openProfilePortal(id){const menu=document.querySelector('.profileMenu')
 function openPortal(id){document.querySelectorAll('.portal').forEach(function(x){x.classList.toggle('active',x.id===id)});document.querySelectorAll('.navBtn').forEach(function(x){x.classList.toggle('active',x.dataset.portal===id)});if(id==='booking'||id==='customer'||id==='partner'||id==='admin'){document.querySelector('.portalShell').scrollIntoView({behavior:'smooth',block:'start'})}}
 async function api(path,opts){opts=opts||{};const response=await fetch('/api'+path,Object.assign({headers:Object.assign({'content-type':'application/json'},opts.headers||{})},opts));const data=await response.json().catch(function(){return {error:'Invalid server response'}});if(!response.ok)throw new Error(data.error||'Request failed');return data}
 document.getElementById('bookingForm').addEventListener('submit',async function(e){e.preventDefault();const msg=document.getElementById('bookingMsg');const data=Object.fromEntries(new FormData(e.target));try{const result=await api('/bookings',{method:'POST',body:JSON.stringify(data)});msg.className='notice success';msg.textContent='Booking request submit ho gayi. Aapki Request ID: '+result.id+'. LGM team aapse contact karegi.';e.target.reset()}catch(err){msg.className='notice error';msg.textContent='Booking abhi submit nahi ho saki. Kripya 77039 07019 par call karein. ('+err.message+')'}msg.classList.remove('hide')});
+document.getElementById('quoteForm').addEventListener('submit',async function(e){e.preventDefault();const msg=document.getElementById('quoteMsg');const data=Object.fromEntries(new FormData(e.target));data.details='QUOTE REQUEST: '+data.details;try{const result=await api('/bookings',{method:'POST',body:JSON.stringify(data)});msg.className='notice success';msg.textContent='Quote request receive ho gayi. Request ID: '+result.id+'. LGM team details check karke aapse contact karegi.';e.target.reset()}catch(err){msg.className='notice error';msg.textContent='Quote request abhi submit nahi ho saki. Kripya 77039 07019 par call karein.'}msg.classList.remove('hide')});
 document.getElementById('partnerForm').addEventListener('submit',async function(e){e.preventDefault();const msg=document.getElementById('partnerMsg');try{const result=await api('/partners/apply',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});msg.className='notice success';msg.textContent='Partner application receive ho gayi. Application ID: '+result.id+'. Interview ke liye team contact karegi.';e.target.reset()}catch(err){msg.className='notice error';msg.textContent='Application abhi submit nahi ho saki. Kripya LGM team se contact karein.'}msg.classList.remove('hide')});
 async function lookupBooking(){const id=document.getElementById('customerBookingId').value.trim();const el=document.getElementById('customerResult');if(!id){el.innerHTML='<div class="notice warn">Booking ID enter karein.</div>';return}try{const r=await api('/bookings/'+encodeURIComponent(id));el.innerHTML='<div class="notice success"><b>'+esc(r.id)+'</b><br>Status: '+esc(r.status)+'<br>'+esc(r.service)+' • '+esc(r.area)+'</div>'}catch(e){el.innerHTML='<div class="notice error">Booking nahi mili. ID check karein ya LGM team se contact karein.</div>'}}
 </script>
