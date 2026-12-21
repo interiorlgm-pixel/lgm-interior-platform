@@ -53,12 +53,12 @@ a{color:#176b45}
 footer{color:#64786d}
 @media(max-width:720px){.hero{background:linear-gradient(160deg,#fff,#edf6ef)}.portalShell{border-radius:17px}}
 
-</style>
+ .profileMenu{position:relative;color:#fff}.profileMenu summary{list-style:none;cursor:pointer;border:1px solid #ffffff70;border-radius:10px;padding:10px 13px;font-weight:750}.profileMenu summary::-webkit-details-marker{display:none}.profileDropdown{position:absolute;right:0;top:calc(100% + 8px);z-index:20;min-width:205px;padding:7px;background:#fff;border:1px solid #dce9df;border-radius:12px;box-shadow:0 12px 30px #102b1c30}.profileDropdown button{display:block;width:100%;padding:12px;border:0;border-radius:8px;background:#fff;color:#183328;text-align:left;font:inherit;font-size:13px;font-weight:700;cursor:pointer}.profileDropdown button:hover{background:#eaf5ed}@media(max-width:520px){.profileMenu summary{padding:9px 10px;font-size:13px}}</style>
 </head>
 <body>
 <header>
  <div class="brand"><img src="/assets/lgm-logo.jpg" alt="LGM Interior logo" onerror="this.style.display='none'"></div>
- <div class="headerRight"><a class="call" href="tel:+917703907019">☎ 77039 07019</a><button class="btn gold" onclick="openPortal('booking')">Book Site Visit</button></div>
+ <div class="headerRight"><a class="call" href="tel:+917703907019">☎ 77039 07019</a><details class="profileMenu"><summary>👤 Profile</summary><div class="profileDropdown"><button type="button" onclick="openProfilePortal('customer')">Customer Dashboard</button><button type="button" onclick="openProfilePortal('partner')">Partner Dashboard</button></div></details><button class="btn gold" onclick="openPortal('booking')">Book Site Visit</button></div>
 </header>
 <main class="wrap">
  <section class="hero">
@@ -178,6 +178,7 @@ function calculateWaterproofing(){
  result.innerHTML='<b>Estimated Waterproofing Cost: ₹'+Math.round(total).toLocaleString('en-IN')+'</b><br>'+area.toLocaleString('en-IN',{maximumFractionDigits:1})+' sq.ft.'+(type==='wall'?' per wall':' total area')+'<br>'+description+'<br><small>Final quote after site measurement.</small>';
  result.classList.remove('hide');
 }
+function openProfilePortal(id){const menu=document.querySelector('.profileMenu');if(menu)menu.open=false;openPortal(id)}
 function openPortal(id){document.querySelectorAll('.portal').forEach(function(x){x.classList.toggle('active',x.id===id)});document.querySelectorAll('.navBtn').forEach(function(x){x.classList.toggle('active',x.dataset.portal===id)});if(id==='booking'||id==='customer'||id==='partner'||id==='admin'){document.querySelector('.portalShell').scrollIntoView({behavior:'smooth',block:'start'})}}
 async function api(path,opts){opts=opts||{};const response=await fetch('/api'+path,Object.assign({headers:Object.assign({'content-type':'application/json'},opts.headers||{})},opts));const data=await response.json().catch(function(){return {error:'Invalid server response'}});if(!response.ok)throw new Error(data.error||'Request failed');return data}
 document.getElementById('bookingForm').addEventListener('submit',async function(e){e.preventDefault();const msg=document.getElementById('bookingMsg');const data=Object.fromEntries(new FormData(e.target));try{const result=await api('/bookings',{method:'POST',body:JSON.stringify(data)});msg.className='notice success';msg.textContent='Booking request submit ho gayi. Aapki Request ID: '+result.id+'. LGM team aapse contact karegi.';e.target.reset()}catch(err){msg.className='notice error';msg.textContent='Booking abhi submit nahi ho saki. Kripya 77039 07019 par call karein. ('+err.message+')'}msg.classList.remove('hide')});
