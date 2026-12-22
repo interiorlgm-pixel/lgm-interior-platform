@@ -14,6 +14,10 @@ async function api(req,env,url){
  if(req.method==='POST'&&url.pathname==='/api/customer/login'){
   const b=await body(req);const bid=String(b?.bookingId||'').trim().toUpperCase();const phone=String(b?.phone||'').replace(/\D/g,'');
   if(!/^LGM-[A-Z0-9-]{8,80}$/.test(bid)||!/^[6-9]\d{9}$/.test(phone))return json({error:'सही Mobile Number और Booking ID डालें।'},400);
+  const ip=req.headers.get('cf-connecting-ip')||'unknown';const ipHash=await digest(ip);
+  await env.DB.prepare("INSERT INTO customer_login_limits(ip_hash,window_started_at,attempts) VALUES(?,datetime('now'),1) ON CONFLICT(ip_hash) DO UPDATE SET attempts=CASE WHEN window_started_at<datetime('now','-15 minutes') THEN 1 ELSE attempts+1 END,window_started_at=CASE WHEN window_started_at<datetime('now','-15 minutes') THEN datetime('now') ELSE window_started_at END").bind(ipHash).run();
+  const limit=await env.DB.prepare('SELECT attempts FROM customer_login_limits WHERE ip_hash=?').bind(ipHash).first();
+  if(Number(limit?.attempts||0)>10)return json({error:'बहुत अधिक प्रयास हुए हैं। 15 मिनट बाद दोबारा कोशिश करें।'},429);
   const booking=await env.DB.prepare('SELECT id FROM bookings WHERE id=? AND phone=?').bind(bid,phone).first();
   if(!booking)return json({error:'Mobile Number या Booking ID सही नहीं है।'},401);
   const token=b64url(crypto.getRandomValues(new Uint8Array(32)));const tokenHash=await digest(token);const sid=crypto.randomUUID();
