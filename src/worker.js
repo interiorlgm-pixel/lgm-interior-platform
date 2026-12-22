@@ -48,6 +48,39 @@ async function api(req,env,url){
  if(req.method==='GET'&&url.pathname.startsWith('/api/bookings/')){const bid=decodeURIComponent(url.pathname.split('/').pop());const row=await env.DB.prepare('SELECT id,service,area,status,created_at FROM bookings WHERE id=?').bind(bid).first();return row?json(row):json({error:'Booking not found'},404)}
  if(req.method==='POST'&&url.pathname==='/api/partners/apply'){const b=await body(req);if(!b||!b.name||!/^[6-9]\d{9}$/.test(b.phone||'')||!b.skill||!b.area)return json({error:'Required fields missing'},400);const pid=id();await env.DB.prepare(`INSERT INTO partner_applications(id,name,phone,experience,skill,area,status,created_at) VALUES(?,?,?,?,?,?,'APPLIED',datetime('now'))`).bind(pid,b.name,b.phone,Number(b.experience||0),b.skill,b.area).run();return json({id:pid,status:'APPLIED'},201)}
 
+ if(req.method==='POST'&&url.pathname==='/api/partner/login'){
+  const b=await body(req),phone=String(b?.phone||'').replace(/\\D/g,''),pin=String(b?.pin||'');
+  if(!/^[6-9]\\d{9}$/.test(phone)||!/^\\d{6}$/.test(pin)||!env.PARTNER_PIN_SECRET)return json({error:'Mobile Number, 6-digit PIN या server secret सही नहीं है।'},400);
+  const partner=await env.DB.prepare("SELECT id,name,status,pin_hash FROM partners WHERE phone=? AND status='ACTIVE'").bind(phone).first();
+  if(!partner||!partner.pin_hash||partner.pin_hash!==await digest(env.PARTNER_PIN_SECRET+':'+pin))return json({error:'Mobile Number या PIN सही नहीं है।'},401);
+  const token=b64url(crypto.getRandomValues(new Uint8Array(32))),sid=crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO partner_sessions(id,partner_id,token_hash,expires_at,created_at) VALUES(?,?,?,datetime('now','+8 hours'),datetime('now'))").bind(sid,partner.id,await digest(token)).run();
+  return json({ok:true,name:partner.name},200,{'set-cookie':sessionCookie(token,28800,'lgm_partner_session')});
+ }
+ if(req.method==='POST'&&url.pathname==='/api/partner/logout'){
+  const t=namedCookie(req,'lgm_partner_session');if(t)await env.DB.prepare("UPDATE partner_sessions SET revoked_at=datetime('now') WHERE token_hash=?").bind(await digest(t)).run();
+  return json({ok:true},200,{'set-cookie':sessionCookie('',0,'lgm_partner_session')});
+ }
+ if(url.pathname.startsWith('/api/partner/')){
+  const t=namedCookie(req,'lgm_partner_session');if(!t)return json({error:'Partner login required'},401);
+  const ps=await env.DB.prepare("SELECT p.id,p.name FROM partner_sessions s JOIN partners p ON p.id=s.partner_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>datetime('now') AND p.status='ACTIVE'").bind(await digest(t)).first();
+  if(!ps)return json({error:'Partner session expired or inactive'},401);
+  if(req.method==='GET'&&url.pathname==='/api/partner/portal'){
+   const q=await env.DB.prepare("SELECT id,customer_name,service,area,status,created_at FROM bookings WHERE assigned_partner_id=? ORDER BY created_at DESC").bind(ps.id).all();
+   return json({partner:{id:ps.id,name:ps.name},bookings:q.results||[]});
+  }
+  if(req.method==='POST'&&url.pathname==='/api/partner/quotation'){
+   const b=await body(req),labour=Number(b?.labourPaise),material=Number(b?.materialPaise),tax=Math.max(0,Number(b?.taxPaise)||0),discount=Math.max(0,Number(b?.discountPaise)||0);
+   if(!b?.bookingId||!Number.isSafeInteger(labour)||!Number.isSafeInteger(material)||labour<0||material<0)return json({error:'Booking ID और valid amounts जरूरी हैं।'},400);
+   const found=await env.DB.prepare('SELECT id FROM bookings WHERE id=? AND assigned_partner_id=?').bind(b.bookingId,ps.id).first();
+   if(!found)return json({error:'यह project आपके account को assign नहीं है।'},403);
+   const gross=labour+material+tax;if(discount>gross)return json({error:'Discount total से ज्यादा नहीं हो सकता।'},400);
+   const v=await env.DB.prepare('SELECT COALESCE(MAX(version),0)+1 v FROM quotations WHERE booking_id=?').bind(b.bookingId).first(),qid=id(),total=gross-discount;
+   await env.DB.prepare("INSERT INTO quotations(id,booking_id,version,labour_amount_paise,material_amount_paise,tax_amount_paise,discount_paise,total_amount_paise,terms,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,'SENT',datetime('now'))").bind(qid,b.bookingId,v.v,labour,material,tax,discount,total,String(b.terms||'')).run();
+   return json({id:qid,version:v.v,totalPaise:total},201);
+  }
+  return json({error:'Partner API route not found'},404);
+ }
  if(req.method==='POST'&&url.pathname==='/api/admin/login'){
   const b=await body(req);
   if(!env.ADMIN_PASSWORD||String(b?.password||'')!==env.ADMIN_PASSWORD)return json({error:'Admin password गलत है।'},401);
@@ -65,6 +98,18 @@ async function api(req,env,url){
   if(req.method==='GET'&&url.pathname==='/api/admin/summary'){
    const q=await env.DB.batch([env.DB.prepare('SELECT COUNT(*) n FROM bookings'),env.DB.prepare("SELECT COUNT(*) n FROM bookings WHERE status NOT IN ('COMPLETED','CANCELLED')"),env.DB.prepare('SELECT COUNT(*) n FROM partner_applications'),env.DB.prepare("SELECT COUNT(*) n FROM partner_applications WHERE status='APPROVED'")]);
    return json({'Total bookings':q[0].results[0].n,'Active bookings':q[1].results[0].n,'Partner applications':q[2].results[0].n,'Approved partners':q[3].results[0].n});
+  }
+  if(req.method==='GET'&&url.pathname==='/api/admin/partners'){
+   const q=await env.DB.prepare("SELECT id,name,phone,status FROM partners ORDER BY created_at DESC").all();
+   return json({partners:q.results||[]});
+  }
+  if(req.method==='POST'&&url.pathname==='/api/admin/partner-pin'){
+   const b=await body(req),pin=String(b?.pin||''),partnerId=String(b?.partnerId||'');
+   if(!partnerId||!/^\\d{6}$/.test(pin)||!env.PARTNER_PIN_SECRET)return json({error:'Partner ID, 6-digit PIN और PARTNER_PIN_SECRET जरूरी हैं।'},400);
+   const p=await env.DB.prepare("SELECT id FROM partners WHERE id=? AND status='ACTIVE'").bind(partnerId).first();
+   if(!p)return json({error:'Active Partner नहीं मिला। पहले Partner application approve करके partner record बनाएं।'},404);
+   await env.DB.prepare("UPDATE partners SET pin_hash=? WHERE id=?").bind(await digest(env.PARTNER_PIN_SECRET+':'+pin),partnerId).run();
+   return json({ok:true});
   }
   if(req.method==='GET'&&url.pathname==='/api/admin/bookings'){
    const q=await env.DB.prepare('SELECT id,customer_name,phone,service,area,status,created_at FROM bookings ORDER BY created_at DESC LIMIT 200').all();
