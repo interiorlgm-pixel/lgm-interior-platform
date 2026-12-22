@@ -49,8 +49,12 @@ async function api(req,env,url){
  if(req.method==='POST'&&url.pathname==='/api/partners/apply'){const b=await body(req);if(!b||!b.name||!/^[6-9]\d{9}$/.test(b.phone||'')||!b.skill||!b.area)return json({error:'Required fields missing'},400);const pid=id();await env.DB.prepare(`INSERT INTO partner_applications(id,name,phone,experience,skill,area,status,created_at) VALUES(?,?,?,?,?,?,'APPLIED',datetime('now'))`).bind(pid,b.name,b.phone,Number(b.experience||0),b.skill,b.area).run();return json({id:pid,status:'APPLIED'},201)}
 
  if(req.method==='POST'&&url.pathname==='/api/partner/login'){
-  const b=await body(req),phone=String(b?.phone||'').replace(/\\D/g,''),pin=String(b?.pin||'');
-  if(!/^[6-9]\\d{9}$/.test(phone)||!/^\\d{6}$/.test(pin)||!env.PARTNER_PIN_SECRET)return json({error:'Mobile Number, 6-digit PIN या server secret सही नहीं है।'},400);
+  const b=await body(req),phone=String(b?.phone||'').replace(/\D/g,''),pin=String(b?.pin||'');
+  if(!/^[6-9]\d{9}$/.test(phone)||!/^\d{6}$/.test(pin)||!env.PARTNER_PIN_SECRET)return json({error:'Mobile Number, 6-digit PIN या server secret सही नहीं है।'},400);
+  const ip=req.headers.get('cf-connecting-ip')||'unknown',ipHash=await digest(ip);
+  await env.DB.prepare("INSERT INTO partner_login_limits(ip_hash,window_started_at,attempts) VALUES(?,datetime('now'),1) ON CONFLICT(ip_hash) DO UPDATE SET attempts=CASE WHEN window_started_at<datetime('now','-15 minutes') THEN 1 ELSE attempts+1 END,window_started_at=CASE WHEN window_started_at<datetime('now','-15 minutes') THEN datetime('now') ELSE window_started_at END").bind(ipHash).run();
+  const lim=await env.DB.prepare('SELECT attempts FROM partner_login_limits WHERE ip_hash=?').bind(ipHash).first();
+  if(Number(lim?.attempts||0)>8)return json({error:'बहुत अधिक प्रयास हुए हैं। 15 मिनट बाद कोशिश करें।'},429);
   const partner=await env.DB.prepare("SELECT id,name,status,pin_hash FROM partners WHERE phone=? AND status='ACTIVE'").bind(phone).first();
   if(!partner||!partner.pin_hash||partner.pin_hash!==await digest(env.PARTNER_PIN_SECRET+':'+pin))return json({error:'Mobile Number या PIN सही नहीं है।'},401);
   const token=b64url(crypto.getRandomValues(new Uint8Array(32))),sid=crypto.randomUUID();
@@ -105,7 +109,7 @@ async function api(req,env,url){
   }
   if(req.method==='POST'&&url.pathname==='/api/admin/partner-pin'){
    const b=await body(req),pin=String(b?.pin||''),partnerId=String(b?.partnerId||'');
-   if(!partnerId||!/^\\d{6}$/.test(pin)||!env.PARTNER_PIN_SECRET)return json({error:'Partner ID, 6-digit PIN और PARTNER_PIN_SECRET जरूरी हैं।'},400);
+   if(!partnerId||!/^\d{6}$/.test(pin)||!env.PARTNER_PIN_SECRET)return json({error:'Partner ID, 6-digit PIN और PARTNER_PIN_SECRET जरूरी हैं।'},400);
    const p=await env.DB.prepare("SELECT id FROM partners WHERE id=? AND status='ACTIVE'").bind(partnerId).first();
    if(!p)return json({error:'Active Partner नहीं मिला। पहले Partner application approve करके partner record बनाएं।'},404);
    await env.DB.prepare("UPDATE partners SET pin_hash=? WHERE id=?").bind(await digest(env.PARTNER_PIN_SECRET+':'+pin),partnerId).run();
