@@ -88,7 +88,7 @@ async function api(req,env,url){
   return json({id:bookingId,status:'NEW_BOOKING',appointmentDate,appointmentSlot,requestType},201);
  }
  if(req.method==='GET'&&url.pathname.startsWith('/api/bookings/')){
-  const bid=decodeURIComponent(url.pathname.split('/').pop());const row=await env.DB.prepare('SELECT id,service,area,status,created_at,appointment_date,appointment_slot,request_type FROM bookings WHERE id=?').bind(bid).first();return row?json(row):json({error:'Booking not found'},404);
+  const bid=decodeURIComponent(url.pathname.split('/').pop());const phone=url.searchParams.get('phone')||'';if(!/^\\d{10}$/.test(phone))return json({error:'Registered mobile and Booking ID required'},400);const row=await env.DB.prepare('SELECT id,service,area,status,created_at,appointment_date,appointment_slot,request_type FROM bookings WHERE id=? AND phone=?').bind(bid,phone).first();return row?json(row):json({error:'Booking not found'},404);
  }
 
  if(req.method==='POST'&&url.pathname.startsWith('/api/partner/bookings/')&&url.pathname.endsWith('/photos')){
