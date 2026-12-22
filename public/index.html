@@ -106,7 +106,9 @@ footer{color:#64786d}
     <div class="field"><label>Mobile Number *</label><input name="phone" inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" required></div>
     <div class="field"><label>Service *</label><select name="service" id="serviceSelect" required></select></div>
     <div class="field"><label>Area / PIN Code *</label><input name="area" required></div>
-   </div><div class="field"><label>पूरा Address *</label><textarea name="address" required></textarea></div><div class="field"><label>काम की जानकारी (Optional)</label><textarea name="details"></textarea></div><button class="btn">Submit Booking Request</button></form><div id="bookingMsg" class="notice hide"></div>
+    <div class="field"><label>Site Visit Date *</label><input name="appointmentDate" type="date" required></div>
+    <div class="field"><label>Available Time Slot *</label><select name="appointmentSlot" required><option value="">Select Time Slot</option><option>10:00 AM - 12:00 PM</option><option>12:00 PM - 02:00 PM</option><option>02:00 PM - 04:00 PM</option><option>04:00 PM - 06:00 PM</option></select></div>
+   </div><div class="field"><label>पूरा Address *</label><textarea name="address" required></textarea></div><div class="field"><label>काम की जानकारी (Optional)</label><textarea name="details"></textarea></div><input type="hidden" name="requestType" value="SITE_VISIT"><button class="btn">Confirm Site Visit Slot</button></form><div id="bookingMsg" class="notice hide"></div>
   </section>
   <section id="quote" class="portal">
    <div class="portalHead"><h2>Get a Project Quote</h2><span class="tag">QUOTE REQUEST</span></div>
@@ -117,9 +119,11 @@ footer{color:#64786d}
     <div class="field"><label>Mobile Number *</label><input name="phone" inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" required></div>
     <div class="field"><label>Service *</label><select name="service" id="quoteServiceSelect" required></select></div>
     <div class="field"><label>Area / PIN Code *</label><input name="area" required></div>
+    <div class="field"><label>Preferred Site Visit Date *</label><input name="appointmentDate" type="date" required></div>
+    <div class="field"><label>Preferred Time Slot *</label><select name="appointmentSlot" required><option value="">Select Time Slot</option><option>10:00 AM - 12:00 PM</option><option>12:00 PM - 02:00 PM</option><option>02:00 PM - 04:00 PM</option><option>04:00 PM - 06:00 PM</option></select></div>
    </div><div class="field"><label>पूरा Address *</label><textarea name="address" required></textarea></div>
    <div class="field"><label>काम का विवरण / अनुमानित Area / पसंद *</label><textarea name="details" placeholder="जैसे 2BHK painting, TV wall design, approx. area..." required></textarea></div>
-   <button class="btn">Submit Quote Request</button></form><div id="quoteMsg" class="notice hide" aria-live="polite"></div>
+   <input type="hidden" name="requestType" value="QUOTE"><button class="btn">Submit Quote Request</button></form><div id="quoteMsg" class="notice hide" aria-live="polite"></div>
    <div class="notice">ध्यान दें: यह quotation request है, final quotation नहीं। Final rate और amount site measurement तथा work details check करने के बाद confirm होंगे।</div>
   </section>
   <section id="customer" class="portal active">
@@ -183,6 +187,7 @@ const services=[
  ['🧹','Bathroom & Home Cleaning','https://localgottalent.com/_next/image?q=75&url=%2Fbathroom-cleaning-localgottalent.jpg&w=3840']
 ];
 const esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
+const todayIndia=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());document.querySelectorAll('input[name="appointmentDate"]').forEach(function(el){el.min=todayIndia});
 document.getElementById('services').innerHTML=services.map(function(s){return '<article class="service"><img src="'+s[2]+'" alt="'+esc(s[1])+'" loading="lazy" onerror="this.style.display=\'none\'"><div class="serviceBody"><h3>'+s[1]+'</h3><p>Delhi service request available</p></div></article>'}).join('');
 document.getElementById('serviceSelect').innerHTML='<option value="">Select Service</option>'+services.map(function(s){return '<option>'+s[1]+'</option>'}).join('');
 document.getElementById('quoteServiceSelect').innerHTML='<option value="">Select Service</option>'+services.map(function(s){return '<option>'+s[1]+'</option>'}).join('');
