@@ -78,10 +78,17 @@ async function api(req,env,url){
  }
  if(req.method==='POST'&&url.pathname==='/api/bookings'){
   const b=await body(req);if(!b||!b.customerName||!/^\d{10}$/.test(b.phone||'')||!b.service||!b.area||!b.address)return json({error:'Required fields missing'},400);
-  const bookingId=id();await env.DB.prepare(`INSERT INTO bookings(id,customer_name,phone,service,area,address,details,status,created_at) VALUES(?,?,?,?,?,?,?,'NEW_BOOKING',datetime('now'))`).bind(bookingId,b.customerName,b.phone,b.service,b.area,b.address,b.details||'').run();return json({id:bookingId,status:'NEW_BOOKING'},201);
+  const appointmentDate=String(b.appointmentDate||''),appointmentSlot=String(b.appointmentSlot||''),requestType=b.requestType==='QUOTE'?'QUOTE':'SITE_VISIT';
+  const allowedSlots=['10:00 AM - 12:00 PM','12:00 PM - 02:00 PM','02:00 PM - 04:00 PM','04:00 PM - 06:00 PM'];
+  const todayIndia=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(appointmentDate)||appointmentDate<todayIndia||!allowedSlots.includes(appointmentSlot))return json({error:'Please choose a valid future date and an available time slot'},400);
+  const bookingId=id();
+  try{await env.DB.prepare(`INSERT INTO bookings(id,customer_name,phone,service,area,address,details,status,created_at,appointment_date,appointment_slot,request_type) VALUES(?,?,?,?,?,?,?,'NEW_BOOKING',datetime('now'),?,?,?)`).bind(bookingId,b.customerName,b.phone,b.service,b.area,b.address,b.details||'',appointmentDate,appointmentSlot,requestType).run();}
+  catch(e){if(String(e).toLowerCase().includes('unique'))return json({error:'This time slot has just been booked. Please select another slot.'},409);throw e;}
+  return json({id:bookingId,status:'NEW_BOOKING',appointmentDate,appointmentSlot,requestType},201);
  }
  if(req.method==='GET'&&url.pathname.startsWith('/api/bookings/')){
-  const bid=decodeURIComponent(url.pathname.split('/').pop());const row=await env.DB.prepare('SELECT id,service,area,status,created_at FROM bookings WHERE id=?').bind(bid).first();return row?json(row):json({error:'Booking not found'},404);
+  const bid=decodeURIComponent(url.pathname.split('/').pop());const row=await env.DB.prepare('SELECT id,service,area,status,created_at,appointment_date,appointment_slot,request_type FROM bookings WHERE id=?').bind(bid).first();return row?json(row):json({error:'Booking not found'},404);
  }
 
  if(req.method==='POST'&&url.pathname.startsWith('/api/partner/bookings/')&&url.pathname.endsWith('/photos')){
