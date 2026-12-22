@@ -2,10 +2,13 @@ const json=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status
 const id=()=>`LGM-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0,6).toUpperCase()}`;
 async function body(req){try{return await req.json()}catch{return null}}
 const COOKIE='lgm_customer_session';
+const ADMIN_COOKIE='lgm_admin_session';
 const b64url=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 async function digest(value){return b64url(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))}
 function cookie(req){const raw=req.headers.get('cookie')||'';for(const part of raw.split(';')){const [k,...v]=part.trim().split('=');if(k===COOKIE)return v.join('=')}return ''}
-function sessionCookie(token,maxAge=43200){return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`}
+function sessionCookie(token,maxAge=43200,name=COOKIE){return `${name}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`} 
+function namedCookie(req,name){const raw=req.headers.get('cookie')||'';for(const part of raw.split(';')){const [k,...v]=part.trim().split('=');if(k===name)return v.join('=')}return ''}
+async function isAdmin(req,env){const t=namedCookie(req,ADMIN_COOKIE);if(!t)return false;const s=await env.DB.prepare('SELECT id FROM admin_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>datetime(\'now\')').bind(await digest(t)).first();return !!s}
 export default {async fetch(request,env){const url=new URL(request.url);if(url.pathname.startsWith('/api/'))return api(request,env,url);return env.ASSETS.fetch(request)}};
 async function api(req,env,url){
  if(req.method==='OPTIONS')return new Response(null,{headers:{'access-control-allow-origin':'same-origin','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'content-type,x-admin-key','cache-control':'no-store'}});
@@ -44,6 +47,58 @@ async function api(req,env,url){
  }
  if(req.method==='GET'&&url.pathname.startsWith('/api/bookings/')){const bid=decodeURIComponent(url.pathname.split('/').pop());const row=await env.DB.prepare('SELECT id,service,area,status,created_at FROM bookings WHERE id=?').bind(bid).first();return row?json(row):json({error:'Booking not found'},404)}
  if(req.method==='POST'&&url.pathname==='/api/partners/apply'){const b=await body(req);if(!b||!b.name||!/^[6-9]\d{9}$/.test(b.phone||'')||!b.skill||!b.area)return json({error:'Required fields missing'},400);const pid=id();await env.DB.prepare(`INSERT INTO partner_applications(id,name,phone,experience,skill,area,status,created_at) VALUES(?,?,?,?,?,?,'APPLIED',datetime('now'))`).bind(pid,b.name,b.phone,Number(b.experience||0),b.skill,b.area).run();return json({id:pid,status:'APPLIED'},201)}
- if(url.pathname==='/api/admin/summary'){if(!env.ADMIN_API_KEY||req.headers.get('x-admin-key')!==env.ADMIN_API_KEY)return json({error:'Unauthorized'},401);const q=await env.DB.batch([env.DB.prepare('SELECT COUNT(*) n FROM bookings'),env.DB.prepare("SELECT COUNT(*) n FROM bookings WHERE status NOT IN ('COMPLETED','CANCELLED')"),env.DB.prepare('SELECT COUNT(*) n FROM partner_applications'),env.DB.prepare("SELECT COUNT(*) n FROM partner_applications WHERE status='APPROVED'")]);return json({'Total bookings':q[0].results[0].n,'Active bookings':q[1].results[0].n,'Partner applications':q[2].results[0].n,'Approved partners':q[3].results[0].n})}
+
+ if(req.method==='POST'&&url.pathname==='/api/admin/login'){
+  const b=await body(req);
+  if(!env.ADMIN_PASSWORD||String(b?.password||'')!==env.ADMIN_PASSWORD)return json({error:'Admin password गलत है।'},401);
+  const token=b64url(crypto.getRandomValues(new Uint8Array(32))),sid=crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO admin_sessions(id,token_hash,expires_at,created_at) VALUES(?,?,datetime('now','+8 hours'),datetime('now'))").bind(sid,await digest(token)).run();
+  return json({ok:true},200,{'set-cookie':sessionCookie(token,28800,ADMIN_COOKIE)});
+ }
+ if(req.method==='POST'&&url.pathname==='/api/admin/logout'){
+  const t=namedCookie(req,ADMIN_COOKIE);
+  if(t)await env.DB.prepare("UPDATE admin_sessions SET revoked_at=datetime('now') WHERE token_hash=?").bind(await digest(t)).run();
+  return json({ok:true},200,{'set-cookie':sessionCookie('',0,ADMIN_COOKIE)});
+ }
+ if(url.pathname.startsWith('/api/admin/')){
+  if(!await isAdmin(req,env))return json({error:'Admin login required'},401);
+  if(req.method==='GET'&&url.pathname==='/api/admin/summary'){
+   const q=await env.DB.batch([env.DB.prepare('SELECT COUNT(*) n FROM bookings'),env.DB.prepare("SELECT COUNT(*) n FROM bookings WHERE status NOT IN ('COMPLETED','CANCELLED')"),env.DB.prepare('SELECT COUNT(*) n FROM partner_applications'),env.DB.prepare("SELECT COUNT(*) n FROM partner_applications WHERE status='APPROVED'")]);
+   return json({'Total bookings':q[0].results[0].n,'Active bookings':q[1].results[0].n,'Partner applications':q[2].results[0].n,'Approved partners':q[3].results[0].n});
+  }
+  if(req.method==='GET'&&url.pathname==='/api/admin/bookings'){
+   const q=await env.DB.prepare('SELECT id,customer_name,phone,service,area,status,created_at FROM bookings ORDER BY created_at DESC LIMIT 200').all();
+   return json({bookings:q.results||[]});
+  }
+  if(req.method==='POST'&&url.pathname==='/api/admin/project-update'){
+   const b=await body(req);if(!b?.bookingId||!b.status)return json({error:'Booking ID और status जरूरी हैं।'},400);
+   const found=await env.DB.prepare('SELECT id FROM bookings WHERE id=?').bind(b.bookingId).first();if(!found)return json({error:'Booking नहीं मिली।'},404);
+   const uid=id();await env.DB.prepare("INSERT INTO project_updates(id,booking_id,status,note,visible_to_customer,created_at) VALUES(?,?,?,?,?,datetime('now'))").bind(uid,b.bookingId,String(b.status).slice(0,80),String(b.note||'').slice(0,1000),b.visible===false?0:1).run();
+   return json({id:uid},201);
+  }
+  if(req.method==='POST'&&url.pathname==='/api/admin/quotation'){
+   const b=await body(req),labour=Number(b?.labourPaise),material=Number(b?.materialPaise),tax=Math.max(0,Number(b?.taxPaise)||0);
+   if(!b?.bookingId||!Number.isSafeInteger(labour)||!Number.isSafeInteger(material)||labour<0||material<0)return json({error:'Booking ID और amounts जरूरी हैं।'},400);
+   const found=await env.DB.prepare('SELECT id FROM bookings WHERE id=?').bind(b.bookingId).first();if(!found)return json({error:'Booking नहीं मिली।'},404);
+   const v=await env.DB.prepare('SELECT COALESCE(MAX(version),0)+1 v FROM quotations WHERE booking_id=?').bind(b.bookingId).first(),total=labour+material+tax,qid=id();
+   await env.DB.prepare("INSERT INTO quotations(id,booking_id,version,labour_amount_paise,material_amount_paise,tax_amount_paise,total_amount_paise,terms,status,created_at) VALUES(?,?,?,?,?,?,?,?, 'SENT',datetime('now'))").bind(qid,b.bookingId,v.v,labour,material,tax,total,String(b.terms||'')).run();
+   return json({id:qid,version:v.v,totalPaise:total},201);
+  }
+  if(req.method==='POST'&&url.pathname==='/api/admin/invoice'){
+   const b=await body(req),sub=Number(b?.subtotalPaise),tax=Math.max(0,Number(b?.taxPaise)||0);
+   if(!b?.bookingId||!Number.isSafeInteger(sub)||sub<0)return json({error:'Booking ID और subtotal जरूरी हैं।'},400);
+   const found=await env.DB.prepare('SELECT id FROM bookings WHERE id=?').bind(b.bookingId).first();if(!found)return json({error:'Booking नहीं मिली।'},404);
+   const iid=id(),num='LGM-INV-'+Date.now();
+   await env.DB.prepare("INSERT INTO invoices(id,booking_id,invoice_number,subtotal_paise,tax_paise,total_paise,status,issued_at) VALUES(?,?,?,?,?,?,'ISSUED',datetime('now'))").bind(iid,b.bookingId,num,sub,tax,sub+tax).run();
+   return json({id:iid,invoiceNumber:num,totalPaise:sub+tax},201);
+  }
+  if(req.method==='POST'&&url.pathname==='/api/admin/payment-verify'){
+   const b=await body(req);if(!b?.paymentId)return json({error:'Payment ID जरूरी है।'},400);
+   const found=await env.DB.prepare("SELECT id FROM payments WHERE id=? AND status IN ('CREATED','PENDING')").bind(b.paymentId).first();if(!found)return json({error:'Pending payment नहीं मिली।'},404);
+   await env.DB.prepare("UPDATE payments SET status='PAID',paid_at=datetime('now') WHERE id=?").bind(b.paymentId).run();return json({ok:true});
+  }
+  return json({error:'Admin API route not found'},404);
+ }
+
  return json({error:'API route not found'},404)
 }
