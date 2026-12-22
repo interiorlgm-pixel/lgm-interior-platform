@@ -87,9 +87,10 @@ async function api(req,env,url){
   catch(e){if(String(e).toLowerCase().includes('unique'))return json({error:'This time slot has just been booked. Please select another slot.'},409);throw e;}
   return json({id:bookingId,status:'NEW_BOOKING',appointmentDate,appointmentSlot,requestType},201);
  }
- if(req.method==='GET'&&url.pathname.startsWith('/api/bookings/')){
-  const bid=decodeURIComponent(url.pathname.split('/').pop());const phone=url.searchParams.get('phone')||'';if(!/^\d{10}$/.test(phone))return json({error:'Registered mobile and Booking ID required'},400);const row=await env.DB.prepare('SELECT id,service,area,status,created_at,appointment_date,appointment_slot,request_type FROM bookings WHERE id=? AND phone=?').bind(bid,phone).first();return row?json(row):json({error:'Booking not found'},404);
+ if(req.method==='POST'&&url.pathname==='/api/customer/login'){
+  const b=await body(req);if(!b||!b.id||!/^\d{10}$/.test(b.phone||''))return json({error:'Registered mobile and Booking ID required'},400);const row=await env.DB.prepare('SELECT id,service,area,status,created_at,appointment_date,appointment_slot,request_type FROM bookings WHERE id=? AND phone=?').bind(b.id,b.phone).first();return row?json(row):json({error:'Booking not found'},404);
  }
+ if(req.method==='GET'&&url.pathname.startsWith('/api/bookings/'))return json({error:'Please use mobile number and Booking ID to sign in'},405);
 
  if(req.method==='POST'&&url.pathname.startsWith('/api/partner/bookings/')&&url.pathname.endsWith('/photos')){
   if(session?.role!=='partner')return json({error:'Partner login required'},401);
