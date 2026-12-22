@@ -38,7 +38,7 @@ async function api(req,env,url){
   const bid=s.booking_id;
   const [booking,quotations,invoices,payments,updates]=await Promise.all([
    env.DB.prepare('SELECT id,customer_name,service,area,status,created_at,quotation_amount_paise,labour_amount_paise,material_amount_paise,advance_paid_paise,milestone_paid_paise,final_paid_paise FROM bookings WHERE id=?').bind(bid).first(),
-   env.DB.prepare("SELECT id,version,labour_amount_paise,material_amount_paise,tax_amount_paise,total_amount_paise,terms,status,created_at FROM quotations WHERE booking_id=? AND status!='DRAFT' ORDER BY version DESC").bind(bid).all(),
+   env.DB.prepare("SELECT id,version,labour_amount_paise,material_amount_paise,tax_amount_paise,discount_paise,total_amount_paise,terms,status,created_at FROM quotations WHERE booking_id=? AND status!='DRAFT' ORDER BY version DESC").bind(bid).all(),
    env.DB.prepare('SELECT id,invoice_number,subtotal_paise,tax_paise,total_paise,status,issued_at FROM invoices WHERE booking_id=? ORDER BY issued_at DESC').bind(bid).all(),
    env.DB.prepare("SELECT id,purpose,amount_paise,status,paid_at,created_at FROM payments WHERE booking_id=? AND status IN ('PAID','SUCCESS','CAPTURED') ORDER BY created_at DESC").bind(bid).all(),
    env.DB.prepare('SELECT id,status,note,created_at FROM project_updates WHERE booking_id=? AND visible_to_customer=1 ORDER BY created_at DESC').bind(bid).all()
@@ -77,11 +77,11 @@ async function api(req,env,url){
    return json({id:uid},201);
   }
   if(req.method==='POST'&&url.pathname==='/api/admin/quotation'){
-   const b=await body(req),labour=Number(b?.labourPaise),material=Number(b?.materialPaise),tax=Math.max(0,Number(b?.taxPaise)||0);
+   const b=await body(req),labour=Number(b?.labourPaise),material=Number(b?.materialPaise),tax=Math.max(0,Number(b?.taxPaise)||0),discount=Math.max(0,Number(b?.discountPaise)||0);
    if(!b?.bookingId||!Number.isSafeInteger(labour)||!Number.isSafeInteger(material)||labour<0||material<0)return json({error:'Booking ID और amounts जरूरी हैं।'},400);
    const found=await env.DB.prepare('SELECT id FROM bookings WHERE id=?').bind(b.bookingId).first();if(!found)return json({error:'Booking नहीं मिली।'},404);
-   const v=await env.DB.prepare('SELECT COALESCE(MAX(version),0)+1 v FROM quotations WHERE booking_id=?').bind(b.bookingId).first(),total=labour+material+tax,qid=id();
-   await env.DB.prepare("INSERT INTO quotations(id,booking_id,version,labour_amount_paise,material_amount_paise,tax_amount_paise,total_amount_paise,terms,status,created_at) VALUES(?,?,?,?,?,?,?,?, 'SENT',datetime('now'))").bind(qid,b.bookingId,v.v,labour,material,tax,total,String(b.terms||'')).run();
+   const v=await env.DB.prepare('SELECT COALESCE(MAX(version),0)+1 v FROM quotations WHERE booking_id=?').bind(b.bookingId).first(),gross=labour+material+tax;if(discount>gross)return json({error:'Discount total से ज्यादा नहीं हो सकता।'},400);const total=gross-discount,qid=id();
+   await env.DB.prepare("INSERT INTO quotations(id,booking_id,version,labour_amount_paise,material_amount_paise,tax_amount_paise,discount_paise,total_amount_paise,terms,status,created_at) VALUES(?,?,?,?,?,?,?,?,?, 'SENT',datetime('now'))").bind(qid,b.bookingId,v.v,labour,material,tax,discount,total,String(b.terms||'')).run();
    return json({id:qid,version:v.v,totalPaise:total},201);
   }
   if(req.method==='POST'&&url.pathname==='/api/admin/invoice'){
