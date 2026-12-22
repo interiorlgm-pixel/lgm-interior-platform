@@ -41,7 +41,7 @@ async function api(req,env,url){
   if(!sameOrigin(req))return json({error:'Invalid request origin'},403);
   if(!env.SESSION_SECRET)return json({error:'Login service is not configured'},503);
   const b=await body(req);const phone=String(b?.phone||'');const password=String(b?.password||'');
-  if(!/^\\d{10}$/.test(phone)||password.length<12)return json({error:'Phone or password is incorrect'},401);
+  if(!/^\d{10}$/.test(phone)||password.length<12)return json({error:'Phone or password is incorrect'},401);
   const now=Math.floor(Date.now()/1000),ip=(req.headers.get('cf-connecting-ip')||'unknown').slice(0,80),identifier='partner:'+ip;
   await env.DB.prepare('DELETE FROM auth_attempts WHERE attempted_at < ?').bind(now-3600).run();
   const attempts=await env.DB.prepare('SELECT COUNT(*) n FROM auth_attempts WHERE identifier=? AND attempted_at>?').bind(identifier,now-900).first();
@@ -88,7 +88,7 @@ async function api(req,env,url){
   return json({id:bookingId,status:'NEW_BOOKING',appointmentDate,appointmentSlot,requestType},201);
  }
  if(req.method==='GET'&&url.pathname.startsWith('/api/bookings/')){
-  const bid=decodeURIComponent(url.pathname.split('/').pop());const phone=url.searchParams.get('phone')||'';if(!/^\\d{10}$/.test(phone))return json({error:'Registered mobile and Booking ID required'},400);const row=await env.DB.prepare('SELECT id,service,area,status,created_at,appointment_date,appointment_slot,request_type FROM bookings WHERE id=? AND phone=?').bind(bid,phone).first();return row?json(row):json({error:'Booking not found'},404);
+  const bid=decodeURIComponent(url.pathname.split('/').pop());const phone=url.searchParams.get('phone')||'';if(!/^\d{10}$/.test(phone))return json({error:'Registered mobile and Booking ID required'},400);const row=await env.DB.prepare('SELECT id,service,area,status,created_at,appointment_date,appointment_slot,request_type FROM bookings WHERE id=? AND phone=?').bind(bid,phone).first();return row?json(row):json({error:'Booking not found'},404);
  }
 
  if(req.method==='POST'&&url.pathname.startsWith('/api/partner/bookings/')&&url.pathname.endsWith('/photos')){
