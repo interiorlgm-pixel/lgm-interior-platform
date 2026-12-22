@@ -42,3 +42,10 @@ CREATE INDEX IF NOT EXISTS idx_invoices_booking ON invoices(booking_id, issued_a
 -- Audit trail for customer-visible document and project changes.
 CREATE INDEX IF NOT EXISTS idx_quotations_booking_created ON quotations(booking_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_payments_booking_created ON payments(booking_id, created_at);
+
+-- Login throttling: keep only a one-way hash of the client IP.
+CREATE TABLE IF NOT EXISTS customer_login_limits (
+  ip_hash TEXT PRIMARY KEY,
+  window_started_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0
+);
