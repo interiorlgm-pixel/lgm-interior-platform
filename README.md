@@ -7,7 +7,7 @@ A separate LGM Interior customer, partner and admin service platform built on Cl
 - Customer booking requests and customer access using registered mobile number + Booking ID (no OTP/password).
 - Customer portal for booking status, customer-visible project updates, approved quotations, invoices and verified payment history.
 - Customer quotation approval restricted to the customer's own booking.
-- Partner application with a 10-question server-scored skill and safety test, instant applicant result, Admin review of submitted answers and score, Admin approval, Admin-issued 6-digit Partner PIN and assigned-project-only Partner portal.
+- Partner application with a 10-question server-scored skill and safety test, instant applicant result, Admin review of submitted answers and score, mandatory partner photo and prior-company skill/experience certificate stored privately in Cloudflare R2, Admin-only document viewing and verification before approval, Admin-issued 6-digit Partner PIN and assigned-project-only Partner portal.
 - Admin and approved Partner quotation creation with discount; Customer has no discount editing control or API.
 - Admin booking and partner management, partner assignment, quotation, invoice record and project updates.
 - Partner job-stage updates and opt-in GPS sharing; the assigned Customer and Admin can view the latest shared location in Google Maps.
@@ -21,9 +21,14 @@ The current branch is intentionally configured for the separate test Worker:
 
 - Worker name: `lgm-interior-platform-test`
 - D1 database: `lgm-interior-preview-db`
+- Private R2 bucket binding: `PARTNER_FILES` → `lgm-interior-partner-files`
 - D1 database ID in `wrangler.toml`: preview-only ID
 
 Do not replace the preview D1 ID with a production database ID. Do not deploy this branch to the legacy website.
+
+## Private Partner document storage
+
+Create the private R2 bucket `lgm-interior-partner-files` and attach it to the test Worker using the `PARTNER_FILES` binding. Do not enable public access or publish an r2.dev URL. Partner photo (JPG/PNG/WebP, up to 5 MB) and prior-company skill/experience certificate (PDF/JPG/PNG, up to 10 MB) are mandatory. Files are stored under random application-specific keys; only authenticated Admin routes can retrieve them.
 
 ## Cloudflare Worker secrets required for the preview
 
@@ -54,6 +59,7 @@ Apply migrations in order, once each, to the **preview D1 database only**:
 7. `0007_payment_webhook_events.sql`
 8. `0008_payment_settlement_guard.sql`
 9. `0009_partner_joining_test.sql`
+10. `0010_partner_private_documents.sql`
 
 Do not run these migrations against the legacy site's database. Confirm the migration history before retrying any failed migration.
 
