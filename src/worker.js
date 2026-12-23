@@ -281,7 +281,12 @@ async function razorpayWebhook(req,env){
  const eventId=String(req.headers.get('x-razorpay-event-id')||event?.id||''),eventType=String(event?.event||'');
  if(!eventId)return json({error:'Webhook event ID missing'},400);
  const inserted=await env.DB.prepare("INSERT OR IGNORE INTO payment_webhook_events(provider_event_id,provider,event_type,created_at) VALUES(?,'RAZORPAY',?,datetime('now'))").bind(eventId,eventType).run();
- if(!inserted.meta?.changes)return json({received:true,duplicate:true});
+ if(!inserted.meta?.changes){
+  const previous=await env.DB.prepare('SELECT processing_status FROM payment_webhook_events WHERE provider_event_id=?').bind(eventId).first();
+  if(previous?.processing_status==='PROCESSED')return json({received:true,duplicate:true});
+  if(previous?.processing_status==='FAILED')return json({error:'This webhook event was already rejected after validation.'},409);
+  // RECEIVED means a prior attempt may have stopped mid-processing; retry safely.
+ }
  if(eventType!=='payment_link.paid'){
   await env.DB.prepare("UPDATE payment_webhook_events SET processing_status='PROCESSED',processed_at=datetime('now') WHERE provider_event_id=?").bind(eventId).run();
   return json({received:true,ignored:true});
