@@ -10,7 +10,7 @@ A separate LGM Interior customer, partner and admin service platform built on Cl
 - Partner application, Admin approval, Admin-issued 6-digit Partner PIN and assigned-project-only Partner portal.
 - Admin and approved Partner quotation creation with discount; Customer has no discount editing control or API.
 - Admin booking and partner management, partner assignment, quotation, invoice record and project updates.
-- Partner job-stage updates and opt-in GPS sharing; Admin can view the latest shared location in Google Maps.
+- Partner job-stage updates and opt-in GPS sharing; the assigned Customer and Admin can view the latest shared location in Google Maps.
 - Razorpay payment-link creation for ₹99 site visit fee and approved-project 35% / 45% / final balance stages.
 - Razorpay webhook HMAC verification, event idempotency, amount/currency checks and exactly-once booking payment ledger updates.
 - Admin password throttling, customer/partner login throttling, secure HttpOnly session cookies and same-origin write protection.
