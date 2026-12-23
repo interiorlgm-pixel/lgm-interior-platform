@@ -1,4 +1,4 @@
-name = "lgm-interior-platform"
+name = "lgm-interior-platform-test"
 main = "src/worker.js"
 compatibility_date = "2026-12-20"
 
@@ -9,6 +9,10 @@ run_worker_first = ["/api/*"]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "lgm-interior-db"
-database_id = "73c0abbf-569c-4a46-8080-f65548e06495"
+database_name = "lgm-interior-preview-db"
+database_id = "e96ac6ff-bf80-47c0-9f42-194a27bf314e"
 migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "PARTNER_FILES"
+bucket_name = "lgm-interior-partner-files"
