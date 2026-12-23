@@ -67,7 +67,7 @@ async function api(req,env,url){
 
  if(req.method==='POST'&&url.pathname==='/api/partner/login'){
   const b=await body(req),phone=String(b?.phone||'').replace(/\D/g,''),pin=String(b?.pin||'');
-  if(!env.PARTNER_PIN_SECRET)return json({error:'Partner login secret is not configured.'},503);
+  if(!env.PARTNER_PIN_SECRET||env.PARTNER_PIN_SECRET.length<32)return json({error:'Partner PIN secret must be at least 32 characters.'},503);
   if(!/^[6-9]\d{9}$/.test(phone)||!/^\d{6}$/.test(pin))return json({error:'Mobile Number या 6-digit PIN सही नहीं है।'},400);
   const ip=req.headers.get('cf-connecting-ip')||'unknown',ipHash=await digest(ip);
   await env.DB.prepare("INSERT INTO partner_login_limits(ip_hash,window_started_at,attempts) VALUES(?,datetime('now'),1) ON CONFLICT(ip_hash) DO UPDATE SET attempts=CASE WHEN window_started_at<datetime('now','-15 minutes') THEN 1 ELSE attempts+1 END,window_started_at=CASE WHEN window_started_at<datetime('now','-15 minutes') THEN datetime('now') ELSE window_started_at END").bind(ipHash).run();
@@ -128,7 +128,7 @@ async function api(req,env,url){
  }
  if(req.method==='POST'&&url.pathname==='/api/admin/login'){
   const b=await body(req);
-  if(!env.ADMIN_PASSWORD)return json({error:'Admin login secret is not configured.'},503);
+  if(!env.ADMIN_PASSWORD||env.ADMIN_PASSWORD.length<12)return json({error:'Admin password secret must be at least 12 characters.'},503);
   const ipHash=await digest(req.headers.get('cf-connecting-ip')||'unknown');
   await env.DB.prepare("INSERT INTO admin_login_limits(ip_hash,window_started_at,attempts) VALUES(?,datetime('now'),1) ON CONFLICT(ip_hash) DO UPDATE SET attempts=CASE WHEN window_started_at<datetime('now','-15 minutes') THEN 1 ELSE attempts+1 END,window_started_at=CASE WHEN window_started_at<datetime('now','-15 minutes') THEN datetime('now') ELSE window_started_at END").bind(ipHash).run();
   const attempt=await env.DB.prepare('SELECT attempts FROM admin_login_limits WHERE ip_hash=?').bind(ipHash).first();
