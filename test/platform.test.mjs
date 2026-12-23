@@ -65,6 +65,8 @@ test('partner project updates and GPS locations are authenticated routes', () =>
   assert.ok(worker.includes("url.pathname==='/api/admin/booking-location'"));
   assert.match(publicHtml, /sharePartnerLocation/);
   assert.match(publicHtml, /loadBookingLocation/);
+  assert.match(publicHtml, /View partner location in Google Maps/);
+  assert.match(worker, /partner_location_updates/);
 });
 
 test('database migrations are numbered consecutively from 0001 through 0008', () => {
