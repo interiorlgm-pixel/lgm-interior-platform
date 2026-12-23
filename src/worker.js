@@ -293,10 +293,12 @@ async function razorpayWebhook(req,env){
   return json({error:'Payment link amount, currency or status does not match the stored payment'},409);
  }
  const statements=[env.DB.prepare("UPDATE payments SET status='PAID',provider_payment_id=?,paid_at=datetime('now') WHERE id=? AND status='CREATED'").bind(String(payment?.id||''),pay.id)];
- if(pay.purpose==='VISIT_FEE')statements.push(env.DB.prepare("UPDATE bookings SET visit_fee_status='PAID',updated_at=datetime('now') WHERE id=?").bind(pay.booking_id));
- if(pay.purpose==='PROJECT_ADVANCE')statements.push(env.DB.prepare("UPDATE bookings SET advance_paid_paise=advance_paid_paise+?,updated_at=datetime('now') WHERE id=?").bind(pay.amount_paise,pay.booking_id));
- if(pay.purpose==='PROJECT_MILESTONE')statements.push(env.DB.prepare("UPDATE bookings SET milestone_paid_paise=milestone_paid_paise+?,updated_at=datetime('now') WHERE id=?").bind(pay.amount_paise,pay.booking_id));
- if(pay.purpose==='PROJECT_FINAL')statements.push(env.DB.prepare("UPDATE bookings SET final_paid_paise=final_paid_paise+?,updated_at=datetime('now') WHERE id=?").bind(pay.amount_paise,pay.booking_id));
+ const applyOnce=" AND EXISTS (SELECT 1 FROM payments WHERE id=? AND status='PAID' AND settlement_applied_at IS NULL)";
+ if(pay.purpose==='VISIT_FEE')statements.push(env.DB.prepare("UPDATE bookings SET visit_fee_status='PAID',updated_at=datetime('now') WHERE id=?"+applyOnce).bind(pay.booking_id,pay.id));
+ if(pay.purpose==='PROJECT_ADVANCE')statements.push(env.DB.prepare("UPDATE bookings SET advance_paid_paise=advance_paid_paise+?,updated_at=datetime('now') WHERE id=?"+applyOnce).bind(pay.amount_paise,pay.booking_id,pay.id));
+ if(pay.purpose==='PROJECT_MILESTONE')statements.push(env.DB.prepare("UPDATE bookings SET milestone_paid_paise=milestone_paid_paise+?,updated_at=datetime('now') WHERE id=?"+applyOnce).bind(pay.amount_paise,pay.booking_id,pay.id));
+ if(pay.purpose==='PROJECT_FINAL')statements.push(env.DB.prepare("UPDATE bookings SET final_paid_paise=final_paid_paise+?,updated_at=datetime('now') WHERE id=?"+applyOnce).bind(pay.amount_paise,pay.booking_id,pay.id));
+ statements.push(env.DB.prepare("UPDATE payments SET settlement_applied_at=datetime('now') WHERE id=? AND settlement_applied_at IS NULL").bind(pay.id));
  statements.push(env.DB.prepare("UPDATE payment_webhook_events SET processing_status='PROCESSED',processed_at=datetime('now') WHERE provider_event_id=?").bind(eventId));
  await env.DB.batch(statements);
  return json({received:true});
