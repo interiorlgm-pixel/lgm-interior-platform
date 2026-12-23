@@ -12,3 +12,7 @@ binding = "DB"
 database_name = "lgm-interior-preview-db"
 database_id = "e96ac6ff-bf80-47c0-9f42-194a27bf314e"
 migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "PARTNER_FILES"
+bucket_name = "lgm-interior-partner-files"
