@@ -265,10 +265,10 @@ async function createRazorpayPaymentLink(req,env){
  if(!validPaise(amount)||amount<100)return json({error:'इस stage के लिए कोई payment due नहीं है या amount invalid है।'},409);
  const pending=await env.DB.prepare("SELECT id FROM payments WHERE booking_id=? AND purpose=? AND status='CREATED' LIMIT 1").bind(bookingId,purpose).first();
  if(pending)return json({error:'इस payment stage का pending payment link पहले से मौजूद है।'},409);
- const response=await fetch('https://api.razorpay.com/v1/payment_links',{method:'POST',headers:{authorization:'Basic '+btoa(env.RAZORPAY_KEY_ID+':'+env.RAZORPAY_KEY_SECRET),'content-type':'application/json'},body:JSON.stringify({amount,currency:'INR',accept_partial:false,reference_id:bookingId.slice(0,40),description,customer:{name:booking.customer_name,contact:booking.phone},notify:{sms:false,email:false},reminder_enable:false,notes:{booking_id:bookingId,purpose}})});
+ const paymentId=id();
+ const response=await fetch('https://api.razorpay.com/v1/payment_links',{method:'POST',headers:{authorization:'Basic '+btoa(env.RAZORPAY_KEY_ID+':'+env.RAZORPAY_KEY_SECRET),'content-type':'application/json'},body:JSON.stringify({amount,currency:'INR',accept_partial:false,reference_id:paymentId.slice(0,40),description,customer:{name:booking.customer_name,contact:booking.phone},notify:{sms:false,email:false},reminder_enable:false,notes:{booking_id:bookingId,purpose}})});
  const link=await response.json().catch(()=>({}));
  if(!response.ok||!link.id||!link.short_url)return json({error:'Razorpay payment link create नहीं हुआ।',providerCode:link.error?.code||'PROVIDER_ERROR'},502);
- const paymentId=id();
  await env.DB.prepare("INSERT INTO payments(id,booking_id,purpose,amount_paise,provider,provider_order_id,status,created_at) VALUES(?,?,?,?,?,?,'CREATED',datetime('now'))").bind(paymentId,bookingId,purpose,amount,'RAZORPAY',link.id).run();
  return json({ok:true,paymentId,paymentLinkId:link.id,shortUrl:link.short_url,amountPaise:amount,currency:'INR'},201);
 }
@@ -278,7 +278,7 @@ async function razorpayWebhook(req,env){
  const expected=await razorpaySignature(env.RAZORPAY_WEBHOOK_SECRET,raw);
  if(!safeEqual(signature,expected))return json({error:'Invalid Razorpay webhook signature'},401);
  let event;try{event=JSON.parse(raw)}catch{return json({error:'Invalid webhook JSON'},400)}
- const eventId=String(event?.id||''),eventType=String(event?.event||'');
+ const eventId=String(req.headers.get('x-razorpay-event-id')||event?.id||''),eventType=String(event?.event||'');
  if(!eventId)return json({error:'Webhook event ID missing'},400);
  const inserted=await env.DB.prepare("INSERT OR IGNORE INTO payment_webhook_events(provider_event_id,provider,event_type,created_at) VALUES(?,'RAZORPAY',?,datetime('now'))").bind(eventId,eventType).run();
  if(!inserted.meta?.changes)return json({received:true,duplicate:true});
