@@ -14,7 +14,7 @@ function validPaise(value){return Number.isSafeInteger(value)&&value>=0&&value<=
 function sameOrigin(req,url){const origin=req.headers.get('origin');return !origin||origin===url.origin}
 export default {async fetch(request,env){const url=new URL(request.url);if(url.pathname.startsWith('/api/'))return api(request,env,url);return env.ASSETS.fetch(request)}};
 async function api(req,env,url){
- if(req.method==='OPTIONS')return new Response(null,{headers:{'access-control-allow-origin':'same-origin','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'content-type','cache-control':'no-store'}});
+ if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'cache-control':'no-store'}});
  if(req.method!=='GET'&&req.method!=='HEAD'&&!sameOrigin(req,url))return json({error:'Cross-origin request blocked'},403);
  if(!env.DB)return json({error:'Database binding DB is not configured'},503);
  if(req.method==='POST'&&url.pathname==='/api/bookings'){const b=await body(req);if(!b||!b.customerName||!/^[6-9]\d{9}$/.test(b.phone||'')||!b.service||!b.area||!b.address)return json({error:'Required fields missing'},400);const bookingId=id();await env.DB.prepare(`INSERT INTO bookings(id,customer_name,phone,service,area,address,details,status,created_at) VALUES(?,?,?,?,?,?,?,'NEW_BOOKING',datetime('now'))`).bind(bookingId,b.customerName,b.phone,b.service,b.area,b.address,b.details||'').run();return json({id:bookingId,status:'NEW_BOOKING'},201)}
