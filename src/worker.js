@@ -224,7 +224,6 @@ async function api(req,env,url){
    await env.DB.prepare("INSERT INTO invoices(id,booking_id,invoice_number,subtotal_paise,tax_paise,total_paise,status,issued_at) VALUES(?,?,?,?,?,?,'ISSUED',datetime('now'))").bind(iid,b.bookingId,num,sub,tax,sub+tax).run();
    return json({id:iid,invoiceNumber:num,totalPaise:sub+tax},201);
   }
-  if(req.method==='POST'&&url.pathname==='/api/admin/payment-verify')return json({error:'Payment gateway webhook verification अभी configure नहीं है। Manual PAID marking disabled है।'},409);
   return json({error:'Admin API route not found'},404);
  }
 
