@@ -17,6 +17,7 @@ async function api(req,env,url){
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'cache-control':'no-store'}});
  if(req.method!=='GET'&&req.method!=='HEAD'&&!sameOrigin(req,url))return json({error:'Cross-origin request blocked'},403);
  if(!env.DB)return json({error:'Database binding DB is not configured'},503);
+ if(req.method==='POST'&&url.pathname==='/api/payments/razorpay/webhook')return razorpayWebhook(req,env);
  if(req.method==='POST'&&url.pathname==='/api/bookings'){const b=await body(req);if(!b||!b.customerName||!/^[6-9]\d{9}$/.test(b.phone||'')||!b.service||!b.area||!b.address)return json({error:'Required fields missing'},400);const bookingId=id();await env.DB.prepare(`INSERT INTO bookings(id,customer_name,phone,service,area,address,details,status,created_at) VALUES(?,?,?,?,?,?,?,'NEW_BOOKING',datetime('now'))`).bind(bookingId,b.customerName,b.phone,b.service,b.area,b.address,b.details||'').run();return json({id:bookingId,status:'NEW_BOOKING'},201)}
  if(req.method==='POST'&&url.pathname==='/api/customer/login'){
   const b=await body(req);const bid=String(b?.bookingId||'').trim().toUpperCase();const phone=String(b?.phone||'').replace(/\D/g,'');
@@ -91,7 +92,7 @@ async function api(req,env,url){
   }
   if(req.method==='POST'&&url.pathname==='/api/partner/project-update'){
    const b=await body(req),bookingId=String(b?.bookingId||''),status=String(b?.status||''),note=String(b?.note||'').slice(0,1000);
-   const allowed=['WORK_ACCEPTED','EN_ROUTE','ARRIVED','WORK_STARTED','WORK_PAUSED','WORK_RESUMED','WORK_COMPLETED'];
+   const allowed=['WORK_ACCEPTED','EN_ROUTE','ARRIVED','WORK_STARTED','WORK_50_PERCENT','WORK_PAUSED','WORK_RESUMED','WORK_COMPLETED'];
    if(!bookingId||!allowed.includes(status))return json({error:'Booking ID और valid project status जरूरी हैं।'},400);
    const booking=await env.DB.prepare('SELECT id,status FROM bookings WHERE id=? AND assigned_partner_id=?').bind(bookingId,ps.id).first();
    if(!booking)return json({error:'यह project आपके account को assign नहीं है।'},403);
@@ -144,6 +145,7 @@ async function api(req,env,url){
  }
  if(url.pathname.startsWith('/api/admin/')){
   if(!await isAdmin(req,env))return json({error:'Admin login required'},401);
+  if(req.method==='POST'&&url.pathname==='/api/admin/payment-link')return createRazorpayPaymentLink(req,env);
   if(req.method==='GET'&&url.pathname==='/api/admin/summary'){
    const q=await env.DB.batch([env.DB.prepare('SELECT COUNT(*) n FROM bookings'),env.DB.prepare("SELECT COUNT(*) n FROM bookings WHERE status NOT IN ('COMPLETED','CANCELLED')"),env.DB.prepare('SELECT COUNT(*) n FROM partner_applications'),env.DB.prepare("SELECT COUNT(*) n FROM partner_applications WHERE status='APPROVED'")]);
    return json({'Total bookings':q[0].results[0].n,'Active bookings':q[1].results[0].n,'Partner applications':q[2].results[0].n,'Approved partners':q[3].results[0].n});
@@ -227,4 +229,75 @@ async function api(req,env,url){
  }
 
  return json({error:'API route not found'},404)
+}
+
+async function razorpaySignature(secret,message){
+ const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ return [...new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(message)))].map(x=>x.toString(16).padStart(2,'0')).join('');
+}
+async function createRazorpayPaymentLink(req,env){
+ if(!env.RAZORPAY_KEY_ID||!env.RAZORPAY_KEY_SECRET)return json({error:'Razorpay secrets configured नहीं हैं। Cloudflare Worker Secrets में RAZORPAY_KEY_ID और RAZORPAY_KEY_SECRET जोड़ें।'},503);
+ const b=await body(req),bookingId=String(b?.bookingId||'').trim(),purpose=String(b?.purpose||'');
+ if(!bookingId||!['VISIT_FEE','PROJECT_ADVANCE','PROJECT_MILESTONE','PROJECT_FINAL'].includes(purpose))return json({error:'Booking ID और valid payment stage जरूरी हैं।'},400);
+ const booking=await env.DB.prepare('SELECT id,customer_name,phone,status,visit_fee_status,advance_paid_paise,milestone_paid_paise,final_paid_paise FROM bookings WHERE id=?').bind(bookingId).first();
+ if(!booking)return json({error:'Booking नहीं मिली।'},404);
+ let amount=0,description='';
+ if(purpose==='VISIT_FEE'){
+  if(booking.visit_fee_status==='PAID')return json({error:'₹99 site visit fee पहले ही paid है।'},409);
+  amount=9900;description='LGM Interior site visit fee';
+ }else{
+  const quote=await env.DB.prepare("SELECT total_amount_paise FROM quotations WHERE booking_id=? AND status='APPROVED' ORDER BY version DESC LIMIT 1").bind(bookingId).first();
+  if(!quote||!validPaise(Number(quote.total_amount_paise))||Number(quote.total_amount_paise)<=0)return json({error:'पहले Customer से quotation approve करवाएँ।'},409);
+  const total=Number(quote.total_amount_paise),advance=Number(booking.advance_paid_paise||0),milestone=Number(booking.milestone_paid_paise||0),finalPaid=Number(booking.final_paid_paise||0);
+  if(purpose==='PROJECT_ADVANCE'){
+   if(booking.status!=='WORK_STARTED')return json({error:'35% advance केवल work started होने के बाद बनाया जा सकता है।'},409);
+   amount=Math.round(total*0.35)-advance;description='LGM Interior project advance (35%)';
+  }else if(purpose==='PROJECT_MILESTONE'){
+   if(!['WORK_50_PERCENT','WORK_PAUSED','WORK_RESUMED','WORK_COMPLETED'].includes(booking.status))return json({error:'45% milestone payment के लिए पहले 50% work completion update जरूरी है।'},409);
+   if(advance<Math.round(total*0.35))return json({error:'पहले 35% advance payment complete होना चाहिए।'},409);
+   amount=Math.round(total*0.45)-milestone;description='LGM Interior project milestone (45%)';
+  }else{
+   if(booking.status!=='WORK_COMPLETED')return json({error:'Final payment link केवल work completed update के बाद बनाया जा सकता है।'},409);
+   if(advance<Math.round(total*0.35)||milestone<Math.round(total*0.45))return json({error:'Final payment से पहले 35% advance और 45% milestone complete होना चाहिए।'},409);
+   amount=total-advance-milestone-finalPaid;description='LGM Interior project final balance';
+  }
+ }
+ if(!validPaise(amount)||amount<100)return json({error:'इस stage के लिए कोई payment due नहीं है या amount invalid है।'},409);
+ const pending=await env.DB.prepare("SELECT id FROM payments WHERE booking_id=? AND purpose=? AND status='CREATED' LIMIT 1").bind(bookingId,purpose).first();
+ if(pending)return json({error:'इस payment stage का pending payment link पहले से मौजूद है।'},409);
+ const response=await fetch('https://api.razorpay.com/v1/payment_links',{method:'POST',headers:{authorization:'Basic '+btoa(env.RAZORPAY_KEY_ID+':'+env.RAZORPAY_KEY_SECRET),'content-type':'application/json'},body:JSON.stringify({amount,currency:'INR',accept_partial:false,reference_id:bookingId.slice(0,40),description,customer:{name:booking.customer_name,contact:booking.phone},notify:{sms:false,email:false},reminder_enable:false,notes:{booking_id:bookingId,purpose}})});
+ const link=await response.json().catch(()=>({}));
+ if(!response.ok||!link.id||!link.short_url)return json({error:'Razorpay payment link create नहीं हुआ।',providerCode:link.error?.code||'PROVIDER_ERROR'},502);
+ const paymentId=id();
+ await env.DB.prepare("INSERT INTO payments(id,booking_id,purpose,amount_paise,provider,provider_order_id,status,created_at) VALUES(?,?,?,?,?,?,'CREATED',datetime('now'))").bind(paymentId,bookingId,purpose,amount,'RAZORPAY',link.id).run();
+ return json({ok:true,paymentId,paymentLinkId:link.id,shortUrl:link.short_url,amountPaise:amount,currency:'INR'},201);
+}
+async function razorpayWebhook(req,env){
+ if(!env.RAZORPAY_WEBHOOK_SECRET)return json({error:'Razorpay webhook secret configured नहीं है।'},503);
+ const raw=await req.text(),signature=req.headers.get('x-razorpay-signature')||'';
+ const expected=await razorpaySignature(env.RAZORPAY_WEBHOOK_SECRET,raw);
+ if(!safeEqual(signature,expected))return json({error:'Invalid Razorpay webhook signature'},401);
+ let event;try{event=JSON.parse(raw)}catch{return json({error:'Invalid webhook JSON'},400)}
+ const eventId=String(event?.id||''),eventType=String(event?.event||'');
+ if(!eventId)return json({error:'Webhook event ID missing'},400);
+ const inserted=await env.DB.prepare("INSERT OR IGNORE INTO payment_webhook_events(provider_event_id,provider,event_type,created_at) VALUES(?,'RAZORPAY',?,datetime('now'))").bind(eventId,eventType).run();
+ if(!inserted.meta?.changes)return json({received:true,duplicate:true});
+ if(eventType!=='payment_link.paid'){
+  await env.DB.prepare("UPDATE payment_webhook_events SET processing_status='PROCESSED',processed_at=datetime('now') WHERE provider_event_id=?").bind(eventId).run();
+  return json({received:true,ignored:true});
+ }
+ const entity=event.payload?.payment_link?.entity,payment=event.payload?.payment?.entity,linkId=String(entity?.id||'');
+ const pay=linkId?await env.DB.prepare("SELECT id,booking_id,purpose,amount_paise FROM payments WHERE provider='RAZORPAY' AND provider_order_id=? AND status='CREATED'").bind(linkId).first():null;
+ if(!pay||String(entity?.status||'').toLowerCase()!=='paid'||Number(entity?.amount_paid)!==Number(pay.amount_paise)||String(entity?.currency||'')!=='INR'){
+  await env.DB.prepare("UPDATE payment_webhook_events SET processing_status='FAILED',processed_at=datetime('now') WHERE provider_event_id=?").bind(eventId).run();
+  return json({error:'Payment link amount, currency or status does not match the stored payment'},409);
+ }
+ const statements=[env.DB.prepare("UPDATE payments SET status='PAID',provider_payment_id=?,paid_at=datetime('now') WHERE id=? AND status='CREATED'").bind(String(payment?.id||''),pay.id)];
+ if(pay.purpose==='VISIT_FEE')statements.push(env.DB.prepare("UPDATE bookings SET visit_fee_status='PAID',updated_at=datetime('now') WHERE id=?").bind(pay.booking_id));
+ if(pay.purpose==='PROJECT_ADVANCE')statements.push(env.DB.prepare("UPDATE bookings SET advance_paid_paise=advance_paid_paise+?,updated_at=datetime('now') WHERE id=?").bind(pay.amount_paise,pay.booking_id));
+ if(pay.purpose==='PROJECT_MILESTONE')statements.push(env.DB.prepare("UPDATE bookings SET milestone_paid_paise=milestone_paid_paise+?,updated_at=datetime('now') WHERE id=?").bind(pay.amount_paise,pay.booking_id));
+ if(pay.purpose==='PROJECT_FINAL')statements.push(env.DB.prepare("UPDATE bookings SET final_paid_paise=final_paid_paise+?,updated_at=datetime('now') WHERE id=?").bind(pay.amount_paise,pay.booking_id));
+ statements.push(env.DB.prepare("UPDATE payment_webhook_events SET processing_status='PROCESSED',processed_at=datetime('now') WHERE provider_event_id=?").bind(eventId));
+ await env.DB.batch(statements);
+ return json({received:true});
 }
