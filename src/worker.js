@@ -1,5 +1,5 @@
 const json=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store',...extra}});
-const id=()=>`LGM-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0,6).toUpperCase()}`;
+const id=()=>`LGM-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().replace(/-/g,'').slice(0,12).toUpperCase()}`;
 async function body(req){try{return await req.json()}catch{return null}}
 const COOKIE='lgm_customer_session';
 const ADMIN_COOKIE='lgm_admin_session';
@@ -9,9 +9,13 @@ function cookie(req){const raw=req.headers.get('cookie')||'';for(const part of r
 function sessionCookie(token,maxAge=43200,name=COOKIE){return `${name}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`} 
 function namedCookie(req,name){const raw=req.headers.get('cookie')||'';for(const part of raw.split(';')){const [k,...v]=part.trim().split('=');if(k===name)return v.join('=')}return ''}
 async function isAdmin(req,env){const t=namedCookie(req,ADMIN_COOKIE);if(!t)return false;const s=await env.DB.prepare('SELECT id FROM admin_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>datetime(\'now\')').bind(await digest(t)).first();return !!s}
+function safeEqual(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
+function validPaise(value){return Number.isSafeInteger(value)&&value>=0&&value<=100000000000}
+function sameOrigin(req,url){const origin=req.headers.get('origin');return !origin||origin===url.origin}
 export default {async fetch(request,env){const url=new URL(request.url);if(url.pathname.startsWith('/api/'))return api(request,env,url);return env.ASSETS.fetch(request)}};
 async function api(req,env,url){
- if(req.method==='OPTIONS')return new Response(null,{headers:{'access-control-allow-origin':'same-origin','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'content-type,x-admin-key','cache-control':'no-store'}});
+ if(req.method==='OPTIONS')return new Response(null,{headers:{'access-control-allow-origin':'same-origin','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'content-type','cache-control':'no-store'}});
+ if(req.method!=='GET'&&req.method!=='HEAD'&&!sameOrigin(req,url))return json({error:'Cross-origin request blocked'},403);
  if(!env.DB)return json({error:'Database binding DB is not configured'},503);
  if(req.method==='POST'&&url.pathname==='/api/bookings'){const b=await body(req);if(!b||!b.customerName||!/^[6-9]\d{9}$/.test(b.phone||'')||!b.service||!b.area||!b.address)return json({error:'Required fields missing'},400);const bookingId=id();await env.DB.prepare(`INSERT INTO bookings(id,customer_name,phone,service,area,address,details,status,created_at) VALUES(?,?,?,?,?,?,?,'NEW_BOOKING',datetime('now'))`).bind(bookingId,b.customerName,b.phone,b.service,b.area,b.address,b.details||'').run();return json({id:bookingId,status:'NEW_BOOKING'},201)}
  if(req.method==='POST'&&url.pathname==='/api/customer/login'){
@@ -53,21 +57,22 @@ async function api(req,env,url){
   const q=await env.DB.prepare("SELECT id,status FROM quotations WHERE id=? AND booking_id=?").bind(quotationId,s.booking_id).first();
   if(!q)return json({error:'इस Booking की quotation नहीं मिली।'},404);
   if(q.status!=='SENT')return json({error:'यह quotation approval के लिए उपलब्ध नहीं है।'},409);
-  await env.DB.prepare("UPDATE quotations SET status='APPROVED',approved_at=datetime('now') WHERE id=? AND booking_id=? AND status='SENT'").bind(quotationId,s.booking_id).run();
+  const changed=await env.DB.prepare("UPDATE quotations SET status='APPROVED',approved_at=datetime('now') WHERE id=? AND booking_id=? AND status='SENT'").bind(quotationId,s.booking_id).run();
+  if(!changed.meta?.changes)return json({error:'Quotation status changed. Refresh and try again.'},409);
   return json({ok:true,status:'APPROVED'});
  }
- if(req.method==='GET'&&url.pathname.startsWith('/api/bookings/')){const bid=decodeURIComponent(url.pathname.split('/').pop());const row=await env.DB.prepare('SELECT id,service,area,status,created_at FROM bookings WHERE id=?').bind(bid).first();return row?json(row):json({error:'Booking not found'},404)}
  if(req.method==='POST'&&url.pathname==='/api/partners/apply'){const b=await body(req);if(!b||!b.name||!/^[6-9]\d{9}$/.test(b.phone||'')||!b.skill||!b.area)return json({error:'Required fields missing'},400);const pid=id();await env.DB.prepare(`INSERT INTO partner_applications(id,name,phone,experience,skill,area,status,created_at) VALUES(?,?,?,?,?,?,'APPLIED',datetime('now'))`).bind(pid,b.name,b.phone,Number(b.experience||0),b.skill,b.area).run();return json({id:pid,status:'APPLIED'},201)}
 
  if(req.method==='POST'&&url.pathname==='/api/partner/login'){
   const b=await body(req),phone=String(b?.phone||'').replace(/\D/g,''),pin=String(b?.pin||'');
-  if(!/^[6-9]\d{9}$/.test(phone)||!/^\d{6}$/.test(pin)||!env.PARTNER_PIN_SECRET)return json({error:'Mobile Number, 6-digit PIN या server secret सही नहीं है।'},400);
+  if(!env.PARTNER_PIN_SECRET)return json({error:'Partner login secret is not configured.'},503);
+  if(!/^[6-9]\d{9}$/.test(phone)||!/^\d{6}$/.test(pin))return json({error:'Mobile Number या 6-digit PIN सही नहीं है।'},400);
   const ip=req.headers.get('cf-connecting-ip')||'unknown',ipHash=await digest(ip);
   await env.DB.prepare("INSERT INTO partner_login_limits(ip_hash,window_started_at,attempts) VALUES(?,datetime('now'),1) ON CONFLICT(ip_hash) DO UPDATE SET attempts=CASE WHEN window_started_at<datetime('now','-15 minutes') THEN 1 ELSE attempts+1 END,window_started_at=CASE WHEN window_started_at<datetime('now','-15 minutes') THEN datetime('now') ELSE window_started_at END").bind(ipHash).run();
   const lim=await env.DB.prepare('SELECT attempts FROM partner_login_limits WHERE ip_hash=?').bind(ipHash).first();
   if(Number(lim?.attempts||0)>8)return json({error:'बहुत अधिक प्रयास हुए हैं। 15 मिनट बाद कोशिश करें।'},429);
   const partner=await env.DB.prepare("SELECT id,name,status,pin_hash FROM partners WHERE phone=? AND status='ACTIVE'").bind(phone).first();
-  if(!partner||!partner.pin_hash||partner.pin_hash!==await digest(env.PARTNER_PIN_SECRET+':'+pin))return json({error:'Mobile Number या PIN सही नहीं है।'},401);
+  if(!partner||!partner.pin_hash||!safeEqual(partner.pin_hash,await digest(env.PARTNER_PIN_SECRET+':'+pin)))return json({error:'Mobile Number या PIN सही नहीं है।'},401);
   const token=b64url(crypto.getRandomValues(new Uint8Array(32))),sid=crypto.randomUUID();
   await env.DB.prepare("INSERT INTO partner_sessions(id,partner_id,token_hash,expires_at,created_at) VALUES(?,?,?,datetime('now','+8 hours'),datetime('now'))").bind(sid,partner.id,await digest(token)).run();
   return json({ok:true,name:partner.name},200,{'set-cookie':sessionCookie(token,28800,'lgm_partner_session')});
@@ -85,11 +90,11 @@ async function api(req,env,url){
    return json({partner:{id:ps.id,name:ps.name},bookings:q.results||[]});
   }
   if(req.method==='POST'&&url.pathname==='/api/partner/quotation'){
-   const b=await body(req),labour=Number(b?.labourPaise),material=Number(b?.materialPaise),tax=Math.max(0,Number(b?.taxPaise)||0),discount=Math.max(0,Number(b?.discountPaise)||0);
-   if(!b?.bookingId||!Number.isSafeInteger(labour)||!Number.isSafeInteger(material)||labour<0||material<0)return json({error:'Booking ID और valid amounts जरूरी हैं।'},400);
+   const b=await body(req),labour=Number(b?.labourPaise),material=Number(b?.materialPaise),tax=Number(b?.taxPaise??0),discount=Number(b?.discountPaise??0);
+   if(!b?.bookingId||![labour,material,tax,discount].every(validPaise))return json({error:'Booking ID और valid non-negative whole-paise amounts जरूरी हैं।'},400);
    const found=await env.DB.prepare('SELECT id FROM bookings WHERE id=? AND assigned_partner_id=?').bind(b.bookingId,ps.id).first();
    if(!found)return json({error:'यह project आपके account को assign नहीं है।'},403);
-   const gross=labour+material+tax;if(discount>gross)return json({error:'Discount total से ज्यादा नहीं हो सकता।'},400);
+   const gross=labour+material+tax;if(!Number.isSafeInteger(gross)||discount>gross)return json({error:'Discount total से ज्यादा नहीं हो सकता या amount सीमा से बाहर है।'},400);
    const v=await env.DB.prepare('SELECT COALESCE(MAX(version),0)+1 v FROM quotations WHERE booking_id=?').bind(b.bookingId).first(),qid=id(),total=gross-discount;
    await env.DB.prepare("INSERT INTO quotations(id,booking_id,version,labour_amount_paise,material_amount_paise,tax_amount_paise,discount_paise,total_amount_paise,terms,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,'SENT',datetime('now'))").bind(qid,b.bookingId,v.v,labour,material,tax,discount,total,String(b.terms||'')).run();
    return json({id:qid,version:v.v,totalPaise:total},201);
@@ -98,7 +103,13 @@ async function api(req,env,url){
  }
  if(req.method==='POST'&&url.pathname==='/api/admin/login'){
   const b=await body(req);
-  if(!env.ADMIN_PASSWORD||String(b?.password||'')!==env.ADMIN_PASSWORD)return json({error:'Admin password गलत है।'},401);
+  if(!env.ADMIN_PASSWORD)return json({error:'Admin login secret is not configured.'},503);
+  const ipHash=await digest(req.headers.get('cf-connecting-ip')||'unknown');
+  await env.DB.prepare("INSERT INTO admin_login_limits(ip_hash,window_started_at,attempts) VALUES(?,datetime('now'),1) ON CONFLICT(ip_hash) DO UPDATE SET attempts=CASE WHEN window_started_at<datetime('now','-15 minutes') THEN 1 ELSE attempts+1 END,window_started_at=CASE WHEN window_started_at<datetime('now','-15 minutes') THEN datetime('now') ELSE window_started_at END").bind(ipHash).run();
+  const attempt=await env.DB.prepare('SELECT attempts FROM admin_login_limits WHERE ip_hash=?').bind(ipHash).first();
+  if(Number(attempt?.attempts||0)>8)return json({error:'बहुत अधिक प्रयास हुए हैं। 15 मिनट बाद कोशिश करें।'},429);
+  if(!safeEqual(String(b?.password||''),env.ADMIN_PASSWORD))return json({error:'Admin password गलत है।'},401);
+  await env.DB.prepare('DELETE FROM admin_login_limits WHERE ip_hash=?').bind(ipHash).run();
   const token=b64url(crypto.getRandomValues(new Uint8Array(32))),sid=crypto.randomUUID();
   await env.DB.prepare("INSERT INTO admin_sessions(id,token_hash,expires_at,created_at) VALUES(?,?,datetime('now','+8 hours'),datetime('now'))").bind(sid,await digest(token)).run();
   return json({ok:true},200,{'set-cookie':sessionCookie(token,28800,ADMIN_COOKIE)});
@@ -167,16 +178,16 @@ async function api(req,env,url){
    return json({id:uid},201);
   }
   if(req.method==='POST'&&url.pathname==='/api/admin/quotation'){
-   const b=await body(req),labour=Number(b?.labourPaise),material=Number(b?.materialPaise),tax=Math.max(0,Number(b?.taxPaise)||0),discount=Math.max(0,Number(b?.discountPaise)||0);
-   if(!b?.bookingId||!Number.isSafeInteger(labour)||!Number.isSafeInteger(material)||labour<0||material<0)return json({error:'Booking ID और amounts जरूरी हैं।'},400);
+   const b=await body(req),labour=Number(b?.labourPaise),material=Number(b?.materialPaise),tax=Number(b?.taxPaise??0),discount=Number(b?.discountPaise??0);
+   if(!b?.bookingId||![labour,material,tax,discount].every(validPaise))return json({error:'Booking ID और valid non-negative whole-paise amounts जरूरी हैं।'},400);
    const found=await env.DB.prepare('SELECT id FROM bookings WHERE id=?').bind(b.bookingId).first();if(!found)return json({error:'Booking नहीं मिली।'},404);
-   const v=await env.DB.prepare('SELECT COALESCE(MAX(version),0)+1 v FROM quotations WHERE booking_id=?').bind(b.bookingId).first(),gross=labour+material+tax;if(discount>gross)return json({error:'Discount total से ज्यादा नहीं हो सकता।'},400);const total=gross-discount,qid=id();
+   const v=await env.DB.prepare('SELECT COALESCE(MAX(version),0)+1 v FROM quotations WHERE booking_id=?').bind(b.bookingId).first(),gross=labour+material+tax;if(!Number.isSafeInteger(gross)||discount>gross)return json({error:'Discount total से ज्यादा नहीं हो सकता या amount सीमा से बाहर है।'},400);const total=gross-discount,qid=id();
    await env.DB.prepare("INSERT INTO quotations(id,booking_id,version,labour_amount_paise,material_amount_paise,tax_amount_paise,discount_paise,total_amount_paise,terms,status,created_at) VALUES(?,?,?,?,?,?,?,?,?, 'SENT',datetime('now'))").bind(qid,b.bookingId,v.v,labour,material,tax,discount,total,String(b.terms||'')).run();
    return json({id:qid,version:v.v,totalPaise:total},201);
   }
   if(req.method==='POST'&&url.pathname==='/api/admin/invoice'){
-   const b=await body(req),sub=Number(b?.subtotalPaise),tax=Math.max(0,Number(b?.taxPaise)||0);
-   if(!b?.bookingId||!Number.isSafeInteger(sub)||sub<0)return json({error:'Booking ID और subtotal जरूरी हैं।'},400);
+   const b=await body(req),sub=Number(b?.subtotalPaise),tax=Number(b?.taxPaise??0);
+   if(!b?.bookingId||!validPaise(sub)||!validPaise(tax)||!Number.isSafeInteger(sub+tax))return json({error:'Booking ID और valid non-negative whole-paise amounts जरूरी हैं।'},400);
    const found=await env.DB.prepare('SELECT id FROM bookings WHERE id=?').bind(b.bookingId).first();if(!found)return json({error:'Booking नहीं मिली।'},404);
    const iid=id(),num='LGM-INV-'+Date.now();
    await env.DB.prepare("INSERT INTO invoices(id,booking_id,invoice_number,subtotal_paise,tax_paise,total_paise,status,issued_at) VALUES(?,?,?,?,?,?,'ISSUED',datetime('now'))").bind(iid,b.bookingId,num,sub,tax,sub+tax).run();
