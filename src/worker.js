@@ -89,6 +89,29 @@ async function api(req,env,url){
    const q=await env.DB.prepare("SELECT id,customer_name,service,area,status,created_at FROM bookings WHERE assigned_partner_id=? ORDER BY created_at DESC").bind(ps.id).all();
    return json({partner:{id:ps.id,name:ps.name},bookings:q.results||[]});
   }
+  if(req.method==='POST'&&url.pathname==='/api/partner/project-update'){
+   const b=await body(req),bookingId=String(b?.bookingId||''),status=String(b?.status||''),note=String(b?.note||'').slice(0,1000);
+   const allowed=['WORK_ACCEPTED','EN_ROUTE','ARRIVED','WORK_STARTED','WORK_PAUSED','WORK_RESUMED','WORK_COMPLETED'];
+   if(!bookingId||!allowed.includes(status))return json({error:'Booking ID और valid project status जरूरी हैं।'},400);
+   const booking=await env.DB.prepare('SELECT id,status FROM bookings WHERE id=? AND assigned_partner_id=?').bind(bookingId,ps.id).first();
+   if(!booking)return json({error:'यह project आपके account को assign नहीं है।'},403);
+   if(['COMPLETED','CANCELLED'].includes(booking.status))return json({error:'यह project बंद हो चुका है।'},409);
+   const uid=id();
+   await env.DB.batch([
+    env.DB.prepare("UPDATE bookings SET status=?,updated_at=datetime('now') WHERE id=? AND assigned_partner_id=?").bind(status,bookingId,ps.id),
+    env.DB.prepare("INSERT INTO project_updates(id,booking_id,status,note,visible_to_customer,created_at) VALUES(?,?,?,?,1,datetime('now'))").bind(uid,bookingId,status,note)
+   ]);
+   return json({ok:true,id:uid,status},201);
+  }
+  if(req.method==='POST'&&url.pathname==='/api/partner/location'){
+   const b=await body(req),bookingId=String(b?.bookingId||''),latitude=Number(b?.latitude),longitude=Number(b?.longitude),accuracy=Number(b?.accuracyM??0);
+   if(!bookingId||!Number.isFinite(latitude)||latitude < -90||latitude > 90||!Number.isFinite(longitude)||longitude < -180||longitude > 180||!Number.isFinite(accuracy)||accuracy<0||accuracy>100000)return json({error:'Valid booking and GPS coordinates are required.'},400);
+   const booking=await env.DB.prepare("SELECT id,status FROM bookings WHERE id=? AND assigned_partner_id=?").bind(bookingId,ps.id).first();
+   if(!booking||['COMPLETED','CANCELLED'].includes(booking.status))return json({error:'यह active project आपके account को assign नहीं है।'},403);
+   const locationId=id();
+   await env.DB.prepare("INSERT INTO partner_location_updates(id,booking_id,partner_id,latitude,longitude,accuracy_m,recorded_at) VALUES(?,?,?,?,?,?,datetime('now'))").bind(locationId,bookingId,ps.id,latitude,longitude,accuracy).run();
+   return json({ok:true,locationId,recordedAt:new Date().toISOString()},201);
+  }
   if(req.method==='POST'&&url.pathname==='/api/partner/quotation'){
    const b=await body(req),labour=Number(b?.labourPaise),material=Number(b?.materialPaise),tax=Number(b?.taxPaise??0),discount=Number(b?.discountPaise??0);
    if(!b?.bookingId||![labour,material,tax,discount].every(validPaise))return json({error:'Booking ID और valid non-negative whole-paise amounts जरूरी हैं।'},400);
@@ -166,6 +189,12 @@ async function api(req,env,url){
    if(!p)return json({error:'Active Partner नहीं मिला। पहले Partner application approve करके partner record बनाएं।'},404);
    await env.DB.prepare("UPDATE partners SET pin_hash=? WHERE id=?").bind(await digest(env.PARTNER_PIN_SECRET+':'+pin),partnerId).run();
    return json({ok:true});
+  }
+  if(req.method==='GET'&&url.pathname==='/api/admin/booking-location'){
+   const bookingId=String(url.searchParams.get('bookingId')||'').trim();
+   if(!bookingId)return json({error:'Booking ID जरूरी है।'},400);
+   const location=await env.DB.prepare("SELECT l.latitude,l.longitude,l.accuracy_m,l.recorded_at,p.name AS partner_name FROM partner_location_updates l JOIN partners p ON p.id=l.partner_id WHERE l.booking_id=? AND l.partner_id=(SELECT assigned_partner_id FROM bookings WHERE id=?) ORDER BY l.recorded_at DESC LIMIT 1").bind(bookingId,bookingId).first();
+   return location?json({bookingId,...location}):json({error:'अभी इस Booking की location share नहीं हुई है।'},404);
   }
   if(req.method==='GET'&&url.pathname==='/api/admin/bookings'){
    const q=await env.DB.prepare('SELECT id,customer_name,phone,service,area,status,created_at FROM bookings ORDER BY created_at DESC LIMIT 200').all();
