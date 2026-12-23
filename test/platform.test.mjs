@@ -76,7 +76,7 @@ test('partner project updates and GPS locations are authenticated routes', () =>
 test('database migrations are numbered consecutively from 0001 through 0009', () => {
   const dir = new URL('../migrations/', import.meta.url);
   const files = fs.readdirSync(dir).filter(name => /^\d{4}_.*\.sql$/.test(name)).sort();
-  assert.equal(files.length, 9);
+  assert.equal(files.length, 10);
   files.forEach((name, index) => assert.equal(name.slice(0, 4), String(index + 1).padStart(4, '0')));
 });
 
@@ -90,4 +90,16 @@ test('partner joining test is server-scored and admin can review submitted resul
   assert.match(publicHtml, /आपका Result/);
   assert.match(publicHtml, /View test answers/);
   assert.match(publicHtml, /70% qualifying score/);
+});
+
+
+test('partner application requires photo and certificate in private R2 storage', () => {
+  assert.match(worker, /PARTNER_FILES\.put/);
+  assert.match(worker, /PARTNER_FILES\.get/);
+  assert.ok(worker.includes("url.pathname==='/api/admin/application-file'"));
+  assert.match(worker, /photo_key/);
+  assert.match(worker, /certificate_key/);
+  assert.match(publicHtml, /name="photo" type="file"/);
+  assert.match(publicHtml, /name="certificate" type="file"/);
+  assert.match(publicHtml, /View Skill Certificate/);
 });
