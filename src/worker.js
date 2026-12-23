@@ -46,9 +46,10 @@ async function api(req,env,url){
    env.DB.prepare("SELECT id,version,labour_amount_paise,material_amount_paise,tax_amount_paise,discount_paise,total_amount_paise,terms,status,created_at FROM quotations WHERE booking_id=? AND status!='DRAFT' ORDER BY version DESC").bind(bid).all(),
    env.DB.prepare('SELECT id,invoice_number,subtotal_paise,tax_paise,total_paise,status,issued_at FROM invoices WHERE booking_id=? ORDER BY issued_at DESC').bind(bid).all(),
    env.DB.prepare("SELECT id,purpose,amount_paise,status,paid_at,created_at FROM payments WHERE booking_id=? AND status IN ('PAID','SUCCESS','CAPTURED') ORDER BY created_at DESC").bind(bid).all(),
-   env.DB.prepare('SELECT id,status,note,created_at FROM project_updates WHERE booking_id=? AND visible_to_customer=1 ORDER BY created_at DESC').bind(bid).all()
+   env.DB.prepare('SELECT id,status,note,created_at FROM project_updates WHERE booking_id=? AND visible_to_customer=1 ORDER BY created_at DESC').bind(bid).all(),
+   env.DB.prepare('SELECT l.latitude,l.longitude,l.accuracy_m,l.recorded_at,p.name AS partner_name FROM partner_location_updates l JOIN partners p ON p.id=l.partner_id WHERE l.booking_id=? AND l.partner_id=(SELECT assigned_partner_id FROM bookings WHERE id=?) ORDER BY l.recorded_at DESC LIMIT 1').bind(bid,bid).first()
   ]);
-  return json({booking,quotations:quotations.results||[],invoices:invoices.results||[],payments:payments.results||[],updates:updates.results||[]});
+  return json({booking,quotations:quotations.results||[],invoices:invoices.results||[],payments:payments.results||[],updates:updates.results||[],location});
  }
  if(req.method==='POST'&&url.pathname==='/api/customer/quotation-approve'){
   const t=cookie(req),b=await body(req);if(!t)return json({error:'Customer login required'},401);
