@@ -7,7 +7,7 @@ A separate LGM Interior customer, partner and admin service platform built on Cl
 - Customer booking requests and customer access using registered mobile number + Booking ID (no OTP/password).
 - Customer portal for booking status, customer-visible project updates, approved quotations, invoices and verified payment history.
 - Customer quotation approval restricted to the customer's own booking.
-- Partner application, Admin approval, Admin-issued 6-digit Partner PIN and assigned-project-only Partner portal.
+- Partner application with a 10-question server-scored skill and safety test, instant applicant result, Admin review of submitted answers and score, Admin approval, Admin-issued 6-digit Partner PIN and assigned-project-only Partner portal.
 - Admin and approved Partner quotation creation with discount; Customer has no discount editing control or API.
 - Admin booking and partner management, partner assignment, quotation, invoice record and project updates.
 - Partner job-stage updates and opt-in GPS sharing; the assigned Customer and Admin can view the latest shared location in Google Maps.
@@ -53,6 +53,7 @@ Apply migrations in order, once each, to the **preview D1 database only**:
 6. `0006_partner_location_tracking.sql`
 7. `0007_payment_webhook_events.sql`
 8. `0008_payment_settlement_guard.sql`
+9. `0009_partner_joining_test.sql`
 
 Do not run these migrations against the legacy site's database. Confirm the migration history before retrying any failed migration.
 
