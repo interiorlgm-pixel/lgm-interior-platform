@@ -55,6 +55,8 @@ test('payment links are server-priced and webhook signatures are verified', () =
   assert.match(worker, /PROJECT_MILESTONE/);
   assert.match(worker, /PROJECT_FINAL/);
   assert.match(worker, /settlement_applied_at/);
+  assert.match(worker, /x-razorpay-event-id/);
+  assert.match(worker, /reference_id:paymentId/);
   assert.doesNotMatch(worker, /\/api\/admin\/payment-verify/);
   assert.match(publicHtml, /createPaymentLink/);
 });
