@@ -181,8 +181,10 @@ async function api(req,env,url){
   if(req.method==='POST'&&url.pathname==='/api/admin/partner-approve'){
    const b=await body(req),applicationId=String(b?.applicationId||'');
    if(!applicationId)return json({error:'Application ID जरूरी है।'},400);
-   const a=await env.DB.prepare("SELECT id,name,phone FROM partner_applications WHERE id=? AND status='APPLIED'").bind(applicationId).first();
+   const a=await env.DB.prepare("SELECT id,name,phone,photo_key,certificate_key FROM partner_applications WHERE id=? AND status='APPLIED'").bind(applicationId).first();
    if(!a)return json({error:'Pending application नहीं मिली।'},404);
+   if(!env.PARTNER_FILES||!a.photo_key||!a.certificate_key)return json({error:'Partner की Photo और Skill/Experience Certificate verify किए बिना approval नहीं हो सकता।'},409);
+   const docs=await Promise.all([env.PARTNER_FILES.head(a.photo_key),env.PARTNER_FILES.head(a.certificate_key)]);if(docs.some(x=>!x))return json({error:'Partner Photo या Certificate private storage में नहीं मिला। Approval रोक दिया गया है।'},409);
    const existing=await env.DB.prepare("SELECT id FROM partners WHERE phone=?").bind(a.phone).first();
    if(existing)return json({error:'इस mobile number का Partner पहले से मौजूद है।'},409);
    const partnerId=id();
