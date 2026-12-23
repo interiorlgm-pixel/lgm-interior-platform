@@ -45,6 +45,17 @@ async function api(req,env,url){
   ]);
   return json({booking,quotations:quotations.results||[],invoices:invoices.results||[],payments:payments.results||[],updates:updates.results||[]});
  }
+ if(req.method==='POST'&&url.pathname==='/api/customer/quotation-approve'){
+  const t=cookie(req),b=await body(req);if(!t)return json({error:'Customer login required'},401);
+  const s=await env.DB.prepare("SELECT booking_id FROM customer_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>datetime('now')").bind(await digest(t)).first();
+  if(!s)return json({error:'Customer session expired'},401);
+  const quotationId=String(b?.quotationId||'');if(!quotationId)return json({error:'Quotation ID जरूरी है।'},400);
+  const q=await env.DB.prepare("SELECT id,status FROM quotations WHERE id=? AND booking_id=?").bind(quotationId,s.booking_id).first();
+  if(!q)return json({error:'इस Booking की quotation नहीं मिली।'},404);
+  if(q.status!=='SENT')return json({error:'यह quotation approval के लिए उपलब्ध नहीं है।'},409);
+  await env.DB.prepare("UPDATE quotations SET status='APPROVED',approved_at=datetime('now') WHERE id=? AND booking_id=? AND status='SENT'").bind(quotationId,s.booking_id).run();
+  return json({ok:true,status:'APPROVED'});
+ }
  if(req.method==='GET'&&url.pathname.startsWith('/api/bookings/')){const bid=decodeURIComponent(url.pathname.split('/').pop());const row=await env.DB.prepare('SELECT id,service,area,status,created_at FROM bookings WHERE id=?').bind(bid).first();return row?json(row):json({error:'Booking not found'},404)}
  if(req.method==='POST'&&url.pathname==='/api/partners/apply'){const b=await body(req);if(!b||!b.name||!/^[6-9]\d{9}$/.test(b.phone||'')||!b.skill||!b.area)return json({error:'Required fields missing'},400);const pid=id();await env.DB.prepare(`INSERT INTO partner_applications(id,name,phone,experience,skill,area,status,created_at) VALUES(?,?,?,?,?,?,'APPLIED',datetime('now'))`).bind(pid,b.name,b.phone,Number(b.experience||0),b.skill,b.area).run();return json({id:pid,status:'APPLIED'},201)}
 
@@ -172,11 +183,6 @@ async function api(req,env,url){
    return json({id:iid,invoiceNumber:num,totalPaise:sub+tax},201);
   }
   if(req.method==='POST'&&url.pathname==='/api/admin/payment-verify')return json({error:'Payment gateway webhook verification अभी configure नहीं है। Manual PAID marking disabled है।'},409);
-  if(req.method==='POST'&&url.pathname==='/api/admin/payment-verify'){
-   const b=await body(req);if(!b?.paymentId)return json({error:'Payment ID जरूरी है।'},400);
-   const found=await env.DB.prepare("SELECT id FROM payments WHERE id=? AND status IN ('CREATED','PENDING')").bind(b.paymentId).first();if(!found)return json({error:'Pending payment नहीं मिली।'},404);
-   await env.DB.prepare("UPDATE payments SET status='PAID',paid_at=datetime('now') WHERE id=?").bind(b.paymentId).run();return json({ok:true});
-  }
   return json({error:'Admin API route not found'},404);
  }
 
