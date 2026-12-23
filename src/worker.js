@@ -103,6 +103,36 @@ async function api(req,env,url){
    const q=await env.DB.batch([env.DB.prepare('SELECT COUNT(*) n FROM bookings'),env.DB.prepare("SELECT COUNT(*) n FROM bookings WHERE status NOT IN ('COMPLETED','CANCELLED')"),env.DB.prepare('SELECT COUNT(*) n FROM partner_applications'),env.DB.prepare("SELECT COUNT(*) n FROM partner_applications WHERE status='APPROVED'")]);
    return json({'Total bookings':q[0].results[0].n,'Active bookings':q[1].results[0].n,'Partner applications':q[2].results[0].n,'Approved partners':q[3].results[0].n});
   }
+  if(req.method==='GET'&&url.pathname==='/api/admin/applications'){
+   const q=await env.DB.prepare("SELECT id,name,phone,experience,skill,area,status,created_at FROM partner_applications WHERE status='APPLIED' ORDER BY created_at ASC").all();
+   return json({applications:q.results||[]});
+  }
+  if(req.method==='POST'&&url.pathname==='/api/admin/partner-approve'){
+   const b=await body(req),applicationId=String(b?.applicationId||'');
+   if(!applicationId)return json({error:'Application ID जरूरी है।'},400);
+   const a=await env.DB.prepare("SELECT id,name,phone FROM partner_applications WHERE id=? AND status='APPLIED'").bind(applicationId).first();
+   if(!a)return json({error:'Pending application नहीं मिली।'},404);
+   const existing=await env.DB.prepare("SELECT id FROM partners WHERE phone=?").bind(a.phone).first();
+   if(existing)return json({error:'इस mobile number का Partner पहले से मौजूद है।'},409);
+   const partnerId=id();
+   await env.DB.batch([
+    env.DB.prepare("INSERT INTO partners(id,application_id,name,phone,status,created_at) VALUES(?,?,?,?, 'ACTIVE',datetime('now'))").bind(partnerId,a.id,a.name,a.phone),
+    env.DB.prepare("UPDATE partner_applications SET status='APPROVED',reviewed_at=datetime('now') WHERE id=? AND status='APPLIED'").bind(applicationId)
+   ]);
+   return json({ok:true,partnerId,name:a.name,phone:a.phone},201);
+  }
+  if(req.method==='POST'&&url.pathname==='/api/admin/assign-partner'){
+   const b=await body(req),bookingId=String(b?.bookingId||''),partnerId=String(b?.partnerId||'');
+   if(!bookingId||!partnerId)return json({error:'Booking ID और Partner जरूरी हैं।'},400);
+   const [booking,partner]=await Promise.all([
+    env.DB.prepare("SELECT id FROM bookings WHERE id=?").bind(bookingId).first(),
+    env.DB.prepare("SELECT id FROM partners WHERE id=? AND status='ACTIVE'").bind(partnerId).first()
+   ]);
+   if(!booking)return json({error:'Booking नहीं मिली।'},404);
+   if(!partner)return json({error:'Active Partner नहीं मिला।'},404);
+   await env.DB.prepare("UPDATE bookings SET assigned_partner_id=?,updated_at=datetime('now') WHERE id=?").bind(partnerId,bookingId).run();
+   return json({ok:true,bookingId,partnerId});
+  }
   if(req.method==='GET'&&url.pathname==='/api/admin/partners'){
    const q=await env.DB.prepare("SELECT id,name,phone,status FROM partners ORDER BY created_at DESC").all();
    return json({partners:q.results||[]});
@@ -141,6 +171,7 @@ async function api(req,env,url){
    await env.DB.prepare("INSERT INTO invoices(id,booking_id,invoice_number,subtotal_paise,tax_paise,total_paise,status,issued_at) VALUES(?,?,?,?,?,?,'ISSUED',datetime('now'))").bind(iid,b.bookingId,num,sub,tax,sub+tax).run();
    return json({id:iid,invoiceNumber:num,totalPaise:sub+tax},201);
   }
+  if(req.method==='POST'&&url.pathname==='/api/admin/payment-verify')return json({error:'Payment gateway webhook verification अभी configure नहीं है। Manual PAID marking disabled है।'},409);
   if(req.method==='POST'&&url.pathname==='/api/admin/payment-verify'){
    const b=await body(req);if(!b?.paymentId)return json({error:'Payment ID जरूरी है।'},400);
    const found=await env.DB.prepare("SELECT id FROM payments WHERE id=? AND status IN ('CREATED','PENDING')").bind(b.paymentId).first();if(!found)return json({error:'Pending payment नहीं मिली।'},404);
