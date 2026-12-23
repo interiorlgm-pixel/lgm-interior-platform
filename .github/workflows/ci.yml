@@ -15,7 +15,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install SQLite
+        run: sudo apt-get update && sudo apt-get install -y sqlite3
       - name: Check Worker JavaScript syntax
         run: node --check src/worker.js
       - name: Run platform regression tests
         run: node --test
+      - name: Validate D1 migration sequence
+        run: cat migrations/*.sql | sqlite3 /tmp/lgm-preview-migrations.db
