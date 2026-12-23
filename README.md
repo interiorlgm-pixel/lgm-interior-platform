@@ -1,6 +1,6 @@
 # LGM Interior Service Platform
 
-A separate LGM Interior customer, partner and admin service platform built on Cloudflare Workers, static assets and D1. The legacy \`lgminterior.com\` website and its paint-rate calculator are outside this repository and must remain unchanged.
+A separate LGM Interior customer, partner and admin service platform built on Cloudflare Workers, static assets and D1. The legacy `lgminterior.com` website and its paint-rate calculator are outside this repository and must remain unchanged.
 
 ## Included in this preview branch
 
@@ -19,9 +19,9 @@ A separate LGM Interior customer, partner and admin service platform built on Cl
 
 The current branch is intentionally configured for the separate test Worker:
 
-- Worker name: \`lgm-interior-platform-test\`
-- D1 database: \`lgm-interior-preview-db\`
-- D1 database ID in \`wrangler.toml\`: preview-only ID
+- Worker name: `lgm-interior-platform-test`
+- D1 database: `lgm-interior-preview-db`
+- D1 database ID in `wrangler.toml`: preview-only ID
 
 Do not replace the preview D1 ID with a production database ID. Do not deploy this branch to the legacy website.
 
@@ -29,30 +29,30 @@ Do not replace the preview D1 ID with a production database ID. Do not deploy th
 
 Set these in the **test Worker only**; never commit secret values:
 
-- \`ADMIN_PASSWORD\`: a long unique Admin password.
-- \`PARTNER_PIN_SECRET\`: a randomly generated high-entropy secret used to hash partner PINs.
-- \`RAZORPAY_KEY_ID\`: Razorpay test key ID initially.
-- \`RAZORPAY_KEY_SECRET\`: matching Razorpay test key secret.
-- \`RAZORPAY_WEBHOOK_SECRET\`: a strong webhook secret matching the Razorpay webhook configuration.
+- `ADMIN_PASSWORD`: a long unique Admin password.
+- `PARTNER_PIN_SECRET`: a randomly generated high-entropy secret used to hash partner PINs.
+- `RAZORPAY_KEY_ID`: Razorpay test key ID initially.
+- `RAZORPAY_KEY_SECRET`: matching Razorpay test key secret.
+- `RAZORPAY_WEBHOOK_SECRET`: a strong webhook secret matching the Razorpay webhook configuration.
 
 Configure the Razorpay webhook URL:
 
-\`https://<test-worker-domain>/api/payments/razorpay/webhook\`
+`https://<test-worker-domain>/api/payments/razorpay/webhook`
 
-Subscribe to \`payment_link.paid\`. Test payments in Razorpay test mode first. The Admin creates a payment link and shares it with the customer; only a verified webhook changes the payment ledger. Manual paid marking is intentionally unavailable.
+Subscribe to `payment_link.paid`. Test payments in Razorpay test mode first. The Admin creates a payment link and shares it with the customer; only a verified webhook changes the payment ledger. Manual paid marking is intentionally unavailable.
 
 ## D1 migrations
 
 Apply migrations in order, once each, to the **preview D1 database only**:
 
-1. \`0001_initial.sql\`
-2. \`0002_customer_portal.sql\`
-3. \`0003_admin_dashboard.sql\`
-4. \`0004_partner_access.sql\`
-5. \`0005_admin_login_limits.sql\`
-6. \`0006_partner_location_tracking.sql\`
-7. \`0007_payment_webhook_events.sql\`
-8. \`0008_payment_settlement_guard.sql\`
+1. `0001_initial.sql`
+2. `0002_customer_portal.sql`
+3. `0003_admin_dashboard.sql`
+4. `0004_partner_access.sql`
+5. `0005_admin_login_limits.sql`
+6. `0006_partner_location_tracking.sql`
+7. `0007_payment_webhook_events.sql`
+8. `0008_payment_settlement_guard.sql`
 
 Do not run these migrations against the legacy site's database. Confirm the migration history before retrying any failed migration.
 
