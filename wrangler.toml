@@ -1,4 +1,4 @@
-name = "lgm-interior-platform"
+name = "lgm-interior-platform-test"
 main = "src/worker.js"
 compatibility_date = "2026-12-20"
 
