@@ -76,6 +76,18 @@ test('partner project updates and GPS locations are authenticated routes', () =>
 test('database migrations are numbered consecutively from 0001 through 0008', () => {
   const dir = new URL('../migrations/', import.meta.url);
   const files = fs.readdirSync(dir).filter(name => /^\d{4}_.*\.sql$/.test(name)).sort();
-  assert.equal(files.length, 8);
+  assert.equal(files.length, 9);
   files.forEach((name, index) => assert.equal(name.slice(0, 4), String(index + 1).padStart(4, '0')));
+});
+
+
+test('partner joining test is server-scored and admin can review submitted results', () => {
+  assert.match(worker, /PARTNER_QUIZ/);
+  assert.match(worker, /scorePartnerQuiz/);
+  assert.match(worker, /quiz_answers_json/);
+  assert.match(worker, /url\\.pathname==='\\/api\\/partners\\/test'/);
+  assert.match(publicHtml, /Partner Skill & Safety Test/);
+  assert.match(publicHtml, /आपका Result/);
+  assert.match(publicHtml, /View test answers/);
+  assert.match(publicHtml, /70% qualifying score/);
 });
