@@ -1,2 +1,75 @@
-# lgm-interior-platform
-LGM Interior Service Platform
+# LGM Interior Service Platform
+
+A separate LGM Interior customer, partner and admin service platform built on Cloudflare Workers, static assets and D1. The legacy \`lgminterior.com\` website and its paint-rate calculator are outside this repository and must remain unchanged.
+
+## Included in this preview branch
+
+- Customer booking requests and customer access using registered mobile number + Booking ID (no OTP/password).
+- Customer portal for booking status, customer-visible project updates, approved quotations, invoices and verified payment history.
+- Customer quotation approval restricted to the customer's own booking.
+- Partner application, Admin approval, Admin-issued 6-digit Partner PIN and assigned-project-only Partner portal.
+- Admin and approved Partner quotation creation with discount; Customer has no discount editing control or API.
+- Admin booking and partner management, partner assignment, quotation, invoice record and project updates.
+- Partner job-stage updates and opt-in GPS sharing; Admin can view the latest shared location in Google Maps.
+- Razorpay payment-link creation for ₹99 site visit fee and approved-project 35% / 45% / final balance stages.
+- Razorpay webhook HMAC verification, event idempotency, amount/currency checks and exactly-once booking payment ledger updates.
+- Admin password throttling, customer/partner login throttling, secure HttpOnly session cookies and same-origin write protection.
+
+## Preview deployment configuration
+
+The current branch is intentionally configured for the separate test Worker:
+
+- Worker name: \`lgm-interior-platform-test\`
+- D1 database: \`lgm-interior-preview-db\`
+- D1 database ID in \`wrangler.toml\`: preview-only ID
+
+Do not replace the preview D1 ID with a production database ID. Do not deploy this branch to the legacy website.
+
+## Cloudflare Worker secrets required for the preview
+
+Set these in the **test Worker only**; never commit secret values:
+
+- \`ADMIN_PASSWORD\`: a long unique Admin password.
+- \`PARTNER_PIN_SECRET\`: a randomly generated high-entropy secret used to hash partner PINs.
+- \`RAZORPAY_KEY_ID\`: Razorpay test key ID initially.
+- \`RAZORPAY_KEY_SECRET\`: matching Razorpay test key secret.
+- \`RAZORPAY_WEBHOOK_SECRET\`: a strong webhook secret matching the Razorpay webhook configuration.
+
+Configure the Razorpay webhook URL:
+
+\`https://<test-worker-domain>/api/payments/razorpay/webhook\`
+
+Subscribe to \`payment_link.paid\`. Test payments in Razorpay test mode first. The Admin creates a payment link and shares it with the customer; only a verified webhook changes the payment ledger. Manual paid marking is intentionally unavailable.
+
+## D1 migrations
+
+Apply migrations in order, once each, to the **preview D1 database only**:
+
+1. \`0001_initial.sql\`
+2. \`0002_customer_portal.sql\`
+3. \`0003_admin_dashboard.sql\`
+4. \`0004_partner_access.sql\`
+5. \`0005_admin_login_limits.sql\`
+6. \`0006_partner_location_tracking.sql\`
+7. \`0007_payment_webhook_events.sql\`
+8. \`0008_payment_settlement_guard.sql\`
+
+Do not run these migrations against the legacy site's database. Confirm the migration history before retrying any failed migration.
+
+## Verification
+
+GitHub Actions runs:
+
+- Worker JavaScript syntax validation.
+- Browser inline-script syntax validation.
+- Root/asset HTML parity.
+- Frontend-to-Worker API route parity.
+- Customer discount isolation.
+- Login hardening, payment webhook and tracking regression checks.
+- SQLite execution of all D1 migrations in sequence.
+
+Live end-to-end verification still requires the preview Worker secrets, Razorpay test credentials and a real test booking. Do not call payment collection production-ready until a test payment and verified webhook have both succeeded.
+
+## Deployment safety
+
+This branch is for the separate test Worker. Keep the legacy website and its calculator untouched. Merge/deploy to the production Worker only after preview database migrations, secrets, Razorpay test payments, login, booking, quotation approval, partner assignment and GPS tracking have all been verified.
