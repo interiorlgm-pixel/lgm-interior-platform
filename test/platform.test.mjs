@@ -12,17 +12,17 @@ test('Pages root and Worker asset entrypoints stay identical', () => {
 });
 
 test('all inline browser scripts parse', () => {
-  const scripts = [...publicHtml.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)];
+  const scripts = [...publicHtml.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)];
   assert.ok(scripts.length > 0, 'expected an inline browser script');
-  scripts.forEach((match, index) => new vm.Script(match[1], { filename: `public/index.html:inline-${index + 1}` }));
+  scripts.forEach((match, index) => new vm.Script(match[1], { filename: 'public/index.html:inline-' + (index + 1) }));
 });
 
 test('every frontend API call has a Worker route', () => {
-  const frontendCalls = [...publicHtml.matchAll(/api\\(['"]([^'"]+)['"]/g)]
+  const frontendCalls = [...publicHtml.matchAll(/api\(['"]([^'"]+)['"]/g)]
     .map(match => '/api' + match[1].split('?')[0]);
-  const workerRoutes = new Set([...worker.matchAll(/url\\.pathname\\s*===\\s*['"]([^'"]+)['"]/g)].map(match => match[1]));
+  const workerRoutes = new Set([...worker.matchAll(/url\.pathname\s*===\s*['"]([^'"]+)['"]/g)].map(match => match[1]));
   const missing = [...new Set(frontendCalls)].filter(path => !workerRoutes.has(path));
-  assert.deepEqual(missing, [], `Missing Worker routes: ${missing.join(', ')}`);
+  assert.deepEqual(missing, [], 'Missing Worker routes: ' + missing.join(', '));
 });
 
 test('customer cannot edit discount; Admin and Partner can quote with discount', () => {
@@ -37,8 +37,8 @@ test('customer cannot edit discount; Admin and Partner can quote with discount',
 });
 
 test('booking detail is not exposed by an unauthenticated ID-only route', () => {
-  assert.doesNotMatch(worker, /req\\.method===['"]GET['"]&&url\\.pathname\\.startsWith\\(['"]\\/api\\/bookings\\/['"]\\)/);
-  assert.match(worker, /url\\.pathname==='\\/api\\/customer\\/portal'/);
+  assert.doesNotMatch(worker, /url\.pathname\.startsWith\(['"]\/api\/bookings\/['"]\)/);
+  assert.ok(worker.includes("url.pathname==='/api/customer/portal'"));
 });
 
 test('Admin login throttling and same-origin write protection exist', () => {
@@ -50,25 +50,26 @@ test('Admin login throttling and same-origin write protection exist', () => {
 test('payment links are server-priced and webhook signatures are verified', () => {
   assert.match(worker, /createRazorpayPaymentLink/);
   assert.match(worker, /razorpaySignature/);
-  assert.match(worker, /payment_link\\.paid/);
+  assert.match(worker, /payment_link\.paid/);
   assert.match(worker, /PROJECT_ADVANCE/);
   assert.match(worker, /PROJECT_MILESTONE/);
   assert.match(worker, /PROJECT_FINAL/);
   assert.match(worker, /settlement_applied_at/);
-  assert.doesNotMatch(worker, /api\\/admin\\/payment-verify/);
+  assert.doesNotMatch(worker, /\/api\/admin\/payment-verify/);
+  assert.match(publicHtml, /createPaymentLink/);
 });
 
 test('partner project updates and GPS locations are authenticated routes', () => {
-  assert.match(worker, /url\\.pathname==='\\/api\\/partner\\/project-update'/);
-  assert.match(worker, /url\\.pathname==='\\/api\\/partner\\/location'/);
-  assert.match(worker, /url\\.pathname==='\\/api\\/admin\\/booking-location'/);
+  assert.ok(worker.includes("url.pathname==='/api/partner/project-update'"));
+  assert.ok(worker.includes("url.pathname==='/api/partner/location'"));
+  assert.ok(worker.includes("url.pathname==='/api/admin/booking-location'"));
   assert.match(publicHtml, /sharePartnerLocation/);
   assert.match(publicHtml, /loadBookingLocation/);
 });
 
 test('database migrations are numbered consecutively from 0001 through 0008', () => {
   const dir = new URL('../migrations/', import.meta.url);
-  const files = fs.readdirSync(dir).filter(name => /^\\d{4}_.*\\.sql$/.test(name)).sort();
+  const files = fs.readdirSync(dir).filter(name => /^\d{4}_.*\.sql$/.test(name)).sort();
   assert.equal(files.length, 8);
   files.forEach((name, index) => assert.equal(name.slice(0, 4), String(index + 1).padStart(4, '0')));
 });
