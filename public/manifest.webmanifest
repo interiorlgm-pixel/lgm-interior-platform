@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "LGM Interior",
+  "short_name": "LGM Interior",
+  "description": "Interior, renovation and home services by LGM Interior.",
+  "lang": "hi-IN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f8fc",
+  "theme_color": "#172554",
+  "categories": ["business", "lifestyle", "shopping"],
+  "icons": [
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
