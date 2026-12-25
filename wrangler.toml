@@ -1,4 +1,4 @@
-name = "lgm-interior-platform-test"
+name = "odd-rice-16f7"
 main = "src/worker.js"
 compatibility_date = "2026-12-20"
 
