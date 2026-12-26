@@ -44,7 +44,7 @@ async function api(req,env,url){
   const s=await env.DB.prepare("SELECT booking_id FROM customer_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>datetime('now')").bind(await digest(token)).first();
   if(!s)return json({error:'Session expired. Please login again.'},401);
   const bid=s.booking_id;
-  const [booking,quotations,invoices,payments,updates]=await Promise.all([
+  const [booking,quotations,invoices,payments,updates,location]=await Promise.all([
    env.DB.prepare('SELECT id,customer_name,service,area,status,created_at,quotation_amount_paise,labour_amount_paise,material_amount_paise,advance_paid_paise,milestone_paid_paise,final_paid_paise FROM bookings WHERE id=?').bind(bid).first(),
    env.DB.prepare("SELECT id,version,labour_amount_paise,material_amount_paise,tax_amount_paise,discount_paise,total_amount_paise,terms,status,created_at FROM quotations WHERE booking_id=? AND status!='DRAFT' ORDER BY version DESC").bind(bid).all(),
    env.DB.prepare('SELECT id,invoice_number,subtotal_paise,tax_paise,total_paise,status,issued_at FROM invoices WHERE booking_id=? ORDER BY issued_at DESC').bind(bid).all(),
