@@ -25,14 +25,11 @@ test('every frontend API call has a Worker route', () => {
   assert.deepEqual(missing, [], 'Missing Worker routes: ' + missing.join(', '));
 });
 
-test('customer cannot edit discount; Admin and Partner can quote with discount', () => {
-  const customerStart = publicHtml.indexOf('<div id="customer"');
-  const partnerStart = publicHtml.indexOf('<div id="partner"');
-  assert.ok(customerStart >= 0 && partnerStart > customerStart);
-  const customerPanel = publicHtml.slice(customerStart, partnerStart);
-  assert.doesNotMatch(customerPanel, /discount/i);
-  assert.match(publicHtml, /id="qDiscount"/);
-  assert.match(publicHtml, /id="pqDiscount"/);
+test('public homepage contains customer services and booking only', () => {
+  assert.match(publicHtml, /id="bookingForm"/);
+  assert.match(publicHtml, /Book a Site Visit/);
+  assert.doesNotMatch(publicHtml, /Admin Dashboard|Partner Dashboard|Partner Registration|Admin Password|Partner PIN|id="admin"|id="partner"|id="partnerForm"/i);
+  assert.doesNotMatch(publicHtml, /LGM commission|35%.*advance|45%.*milestone/i);
   assert.match(worker, /discountPaise/);
 });
 
@@ -60,16 +57,14 @@ test('payment links are server-priced and webhook signatures are verified', () =
   assert.match(worker, /previous\?\.processing_status==='PROCESSED'/);
   assert.match(worker, /processing_status==='FAILED'/);
   assert.doesNotMatch(worker, /\/api\/admin\/payment-verify/);
-  assert.match(publicHtml, /createPaymentLink/);
+  assert.doesNotMatch(publicHtml, /createPaymentLink/);
 });
 
 test('partner project updates and GPS locations are authenticated routes', () => {
   assert.ok(worker.includes("url.pathname==='/api/partner/project-update'"));
   assert.ok(worker.includes("url.pathname==='/api/partner/location'"));
   assert.ok(worker.includes("url.pathname==='/api/admin/booking-location'"));
-  assert.match(publicHtml, /sharePartnerLocation/);
-  assert.match(publicHtml, /loadBookingLocation/);
-  assert.match(publicHtml, /View partner location in Google Maps/);
+  assert.doesNotMatch(publicHtml, /sharePartnerLocation|loadBookingLocation|View partner location in Google Maps/);
   assert.match(worker, /partner_location_updates/);
 });
 
@@ -86,10 +81,7 @@ test('partner joining test is server-scored and admin can review submitted resul
   assert.match(worker, /scorePartnerQuiz/);
   assert.match(worker, /quiz_answers_json/);
   assert.ok(worker.includes("url.pathname==='/api/partners/test'"));
-  assert.match(publicHtml, /Partner Skill & Safety Test/);
-  assert.match(publicHtml, /आपका Result/);
-  assert.match(publicHtml, /View test answers/);
-  assert.match(publicHtml, /70% qualifying score/);
+  assert.doesNotMatch(publicHtml, /Partner Skill & Safety Test|View test answers|70% qualifying score/);
 });
 
 
@@ -99,7 +91,5 @@ test('partner application requires photo and certificate in private R2 storage',
   assert.ok(worker.includes("url.pathname==='/api/admin/application-file'"));
   assert.match(worker, /photo_key/);
   assert.match(worker, /certificate_key/);
-  assert.match(publicHtml, /name="photo" type="file"/);
-  assert.match(publicHtml, /name="certificate" type="file"/);
-  assert.match(publicHtml, /View Skill Certificate/);
+  assert.doesNotMatch(publicHtml, /name="photo" type="file"|name="certificate" type="file"|View Skill Certificate/);
 });
