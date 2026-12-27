@@ -30,7 +30,7 @@ test('public homepage contains customer services and booking only', () => {
   assert.match(publicHtml, /Book a Site Visit/);
   assert.doesNotMatch(publicHtml, /Admin Dashboard|Partner Dashboard|Partner Registration|Admin Password|Partner PIN|id="admin"|id="partner"|id="partnerForm"/i);
   assert.doesNotMatch(publicHtml, /LGM commission|35%.*advance|45%.*milestone/i);
-  assert.match(worker, /discountPaise/);
+  assert.match(worker, /discountPercent/);
 });
 
 test('booking detail is not exposed by an unauthenticated ID-only route', () => {
@@ -68,10 +68,10 @@ test('partner project updates and GPS locations are authenticated routes', () =>
   assert.match(worker, /partner_location_updates/);
 });
 
-test('database migrations are numbered consecutively from 0001 through 0009', () => {
+test('database migrations are numbered consecutively from 0001 through 0012', () => {
   const dir = new URL('../migrations/', import.meta.url);
   const files = fs.readdirSync(dir).filter(name => /^\d{4}_.*\.sql$/.test(name)).sort();
-  assert.equal(files.length, 10);
+  assert.equal(files.length, 12);
   files.forEach((name, index) => assert.equal(name.slice(0, 4), String(index + 1).padStart(4, '0')));
 });
 
