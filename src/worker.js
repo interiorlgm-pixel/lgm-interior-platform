@@ -54,6 +54,19 @@ async function api(req,env,url){
   ]);
   return json({booking,quotations:quotations.results||[],invoices:invoices.results||[],payments:payments.results||[],updates:updates.results||[],location});
  }
+ if(req.method==='POST'&&url.pathname==='/api/customer/review'){
+  const t=cookie(req),b=await body(req);if(!t)return json({error:'Customer login required'},401);
+  const s=await env.DB.prepare("SELECT booking_id FROM customer_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>datetime('now')").bind(await digest(t)).first();
+  if(!s)return json({error:'Customer session expired'},401);
+  const stars=Number(b?.stars),comment=String(b?.comment||'').trim().slice(0,1000);
+  if(!Number.isInteger(stars)||stars<1||stars>5)return json({error:'1 से 5 स्टार चुनें।'},400);
+  const booking=await env.DB.prepare("SELECT id,status,assigned_partner_id FROM bookings WHERE id=?").bind(s.booking_id).first();
+  if(!booking||booking.status!=='COMPLETED'||!booking.assigned_partner_id)return json({error:'रेटिंग केवल काम पूरा होने के बाद दी जा सकती है।'},409);
+  const exists=await env.DB.prepare('SELECT id FROM reviews WHERE booking_id=?').bind(s.booking_id).first();
+  if(exists)return json({error:'इस booking की rating पहले ही submit हो चुकी है।'},409);
+  const rid=id();await env.DB.prepare("INSERT INTO reviews(id,booking_id,partner_id,stars,comment,created_at) VALUES(?,?,?,?,?,datetime('now'))").bind(rid,s.booking_id,booking.assigned_partner_id,stars,comment).run();
+  return json({ok:true,id:rid},201);
+ }
  if(req.method==='POST'&&url.pathname==='/api/customer/quotation-approve'){
   const t=cookie(req),b=await body(req);if(!t)return json({error:'Customer login required'},401);
   const s=await env.DB.prepare("SELECT booking_id FROM customer_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>datetime('now')").bind(await digest(t)).first();
@@ -236,7 +249,12 @@ async function api(req,env,url){
    const location=await env.DB.prepare("SELECT l.latitude,l.longitude,l.accuracy_m,l.recorded_at,p.name AS partner_name FROM partner_location_updates l JOIN partners p ON p.id=l.partner_id WHERE l.booking_id=? AND l.partner_id=(SELECT assigned_partner_id FROM bookings WHERE id=?) ORDER BY l.recorded_at DESC LIMIT 1").bind(bookingId,bookingId).first();
    return location?json({bookingId,...location}):json({error:'अभी इस Booking की location share नहीं हुई है।'},404);
   }
-  if(req.method==='GET'&&url.pathname==='/api/admin/bookings'){
+  if(req.method==='GET'&&url.pathname==='/api/admin/reviews'){
+    const q=await env.DB.prepare("SELECT r.id,r.booking_id,r.stars,r.comment,r.created_at,b.customer_name,b.service,p.name AS partner_name FROM reviews r JOIN bookings b ON b.id=r.booking_id JOIN partners p ON p.id=r.partner_id ORDER BY r.created_at DESC LIMIT 300").all();
+    const avg=await env.DB.prepare('SELECT ROUND(AVG(stars),1) average,COUNT(*) total FROM reviews').first();
+    return json({reviews:q.results||[],average:avg?.average||0,total:avg?.total||0});
+   }
+   if(req.method==='GET'&&url.pathname==='/api/admin/bookings'){
    const q=await env.DB.prepare("SELECT b.id,b.customer_name,b.phone,b.service,b.area,b.address,b.details,b.status,b.assigned_partner_id,b.visit_fee_status,b.created_at,p.name AS partner_name,p.phone AS partner_phone FROM bookings b LEFT JOIN partners p ON p.id=b.assigned_partner_id ORDER BY b.created_at DESC LIMIT 200").all();
    const partners=await env.DB.prepare("SELECT id,name,phone FROM partners WHERE status='ACTIVE' ORDER BY name").all();
    return json({bookings:q.results||[],partners:partners.results||[]});
