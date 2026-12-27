@@ -44,15 +44,16 @@ async function api(req,env,url){
   const s=await env.DB.prepare("SELECT booking_id FROM customer_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>datetime('now')").bind(await digest(token)).first();
   if(!s)return json({error:'Session expired. Please login again.'},401);
   const bid=s.booking_id;
-  const [booking,quotations,invoices,payments,updates,location]=await Promise.all([
+  const [booking,quotations,invoices,payments,updates,location,review]=await Promise.all([
    env.DB.prepare('SELECT id,customer_name,service,area,status,created_at,quotation_amount_paise,labour_amount_paise,material_amount_paise,advance_paid_paise,milestone_paid_paise,final_paid_paise FROM bookings WHERE id=?').bind(bid).first(),
    env.DB.prepare("SELECT id,version,labour_amount_paise,material_amount_paise,tax_amount_paise,discount_paise,total_amount_paise,terms,status,created_at FROM quotations WHERE booking_id=? AND status!='DRAFT' ORDER BY version DESC").bind(bid).all(),
    env.DB.prepare('SELECT id,invoice_number,subtotal_paise,tax_paise,total_paise,status,issued_at FROM invoices WHERE booking_id=? ORDER BY issued_at DESC').bind(bid).all(),
    env.DB.prepare("SELECT id,purpose,amount_paise,status,paid_at,created_at FROM payments WHERE booking_id=? AND status IN ('PAID','SUCCESS','CAPTURED') ORDER BY created_at DESC").bind(bid).all(),
    env.DB.prepare('SELECT id,status,note,created_at FROM project_updates WHERE booking_id=? AND visible_to_customer=1 ORDER BY created_at DESC').bind(bid).all(),
-   env.DB.prepare('SELECT l.latitude,l.longitude,l.accuracy_m,l.recorded_at,p.name AS partner_name FROM partner_location_updates l JOIN partners p ON p.id=l.partner_id WHERE l.booking_id=? AND l.partner_id=(SELECT assigned_partner_id FROM bookings WHERE id=?) ORDER BY l.recorded_at DESC LIMIT 1').bind(bid,bid).first()
+   env.DB.prepare('SELECT l.latitude,l.longitude,l.accuracy_m,l.recorded_at,p.name AS partner_name FROM partner_location_updates l JOIN partners p ON p.id=l.partner_id WHERE l.booking_id=? AND l.partner_id=(SELECT assigned_partner_id FROM bookings WHERE id=?) ORDER BY l.recorded_at DESC LIMIT 1').bind(bid,bid).first(),
+   env.DB.prepare('SELECT stars,comment,created_at FROM reviews WHERE booking_id=?').bind(bid).first()
   ]);
-  return json({booking,quotations:quotations.results||[],invoices:invoices.results||[],payments:payments.results||[],updates:updates.results||[],location});
+  return json({booking,quotations:quotations.results||[],invoices:invoices.results||[],payments:payments.results||[],updates:updates.results||[],location,review:review||null});
  }
  if(req.method==='POST'&&url.pathname==='/api/customer/review'){
   const t=cookie(req),b=await body(req);if(!t)return json({error:'Customer login required'},401);
@@ -61,7 +62,7 @@ async function api(req,env,url){
   const stars=Number(b?.stars),comment=String(b?.comment||'').trim().slice(0,1000);
   if(!Number.isInteger(stars)||stars<1||stars>5)return json({error:'1 से 5 स्टार चुनें।'},400);
   const booking=await env.DB.prepare("SELECT id,status,assigned_partner_id FROM bookings WHERE id=?").bind(s.booking_id).first();
-  if(!booking||booking.status!=='COMPLETED'||!booking.assigned_partner_id)return json({error:'रेटिंग केवल काम पूरा होने के बाद दी जा सकती है।'},409);
+  if(!booking||!['COMPLETED','WORK_COMPLETED'].includes(booking.status)||!booking.assigned_partner_id)return json({error:'रेटिंग केवल काम पूरा होने के बाद दी जा सकती है।'},409);
   const exists=await env.DB.prepare('SELECT id FROM reviews WHERE booking_id=?').bind(s.booking_id).first();
   if(exists)return json({error:'इस booking की rating पहले ही submit हो चुकी है।'},409);
   const rid=id();await env.DB.prepare("INSERT INTO reviews(id,booking_id,partner_id,stars,comment,created_at) VALUES(?,?,?,?,?,datetime('now'))").bind(rid,s.booking_id,booking.assigned_partner_id,stars,comment).run();
