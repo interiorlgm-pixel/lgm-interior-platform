@@ -21,7 +21,7 @@ async function api(req,env,url){
  if(req.method!=='GET'&&req.method!=='HEAD'&&!sameOrigin(req,url))return json({error:'Cross-origin request blocked'},403);
  if(!env.DB)return json({error:'Database binding DB is not configured'},503);
  if(req.method==='POST'&&url.pathname==='/api/payments/razorpay/webhook')return razorpayWebhook(req,env);
- if(req.method==='POST'&&url.pathname==='/api/bookings'){const b=await body(req);const validDate=/^\\d{4}-\\d{2}-\\d{2}$/.test(b?.visitDate||'');const validTime=['09:00-11:00','11:00-13:00','13:00-15:00','15:00-17:00','17:00-19:00'].includes(b?.visitTime);if(!b||!b.customerName||!/^[6-9]\d{9}$/.test(b.phone||'')||!b.service||!b.area||!b.address||!validDate||!validTime)return json({error:'नाम, मोबाइल, service, पता, site visit date और time slot जरूरी हैं।'},400);const bookingId=id();const bookingDetails=[String(b.details||'').trim(),`Site Visit Date: ${b.visitDate}`,`Site Visit Time: ${b.visitTime}`].filter(Boolean).join('\\n');await env.DB.prepare(`INSERT INTO bookings(id,customer_name,phone,service,area,address,details,status,created_at) VALUES(?,?,?,?,?,?,?,'NEW_BOOKING',datetime('now'))`).bind(bookingId,b.customerName,b.phone,b.service,b.area,b.address,bookingDetails).run();return json({id:bookingId,status:'NEW_BOOKING'},201)}
+ if(req.method==='POST'&&url.pathname==='/api/bookings'){const b=await body(req);const validDate=/^\d{4}-\d{2}-\d{2}$/.test(b?.visitDate||'');const validTime=['09:00-11:00','11:00-13:00','13:00-15:00','15:00-17:00','17:00-19:00'].includes(b?.visitTime);if(!b||!b.customerName||!/^[6-9]\d{9}$/.test(b.phone||'')||!b.service||!b.area||!b.address||!validDate||!validTime)return json({error:'नाम, मोबाइल, service, पता, site visit date और time slot जरूरी हैं।'},400);const bookingId=id();const bookingDetails=[String(b.details||'').trim(),`Site Visit Date: ${b.visitDate}`,`Site Visit Time: ${b.visitTime}`].filter(Boolean).join('\n');await env.DB.prepare(`INSERT INTO bookings(id,customer_name,phone,service,area,address,details,status,created_at) VALUES(?,?,?,?,?,?,?,'NEW_BOOKING',datetime('now'))`).bind(bookingId,b.customerName,b.phone,b.service,b.area,b.address,bookingDetails).run();return json({id:bookingId,status:'NEW_BOOKING'},201)}
  if(req.method==='POST'&&url.pathname==='/api/customer/login'){
   const b=await body(req);const bid=String(b?.bookingId||'').trim().toUpperCase();const phone=String(b?.phone||'').replace(/\D/g,'');
   if(!/^LGM-[A-Z0-9-]{8,80}$/.test(bid)||!/^[6-9]\d{9}$/.test(phone))return json({error:'सही Mobile Number और Booking ID डालें।'},400);
@@ -103,8 +103,20 @@ async function api(req,env,url){
   const ps=await env.DB.prepare("SELECT p.id,p.name FROM partner_sessions s JOIN partners p ON p.id=s.partner_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>datetime('now') AND p.status='ACTIVE'").bind(await digest(t)).first();
   if(!ps)return json({error:'Partner session expired or inactive'},401);
   if(req.method==='GET'&&url.pathname==='/api/partner/portal'){
-   const q=await env.DB.prepare("SELECT id,customer_name,service,area,status,created_at FROM bookings WHERE assigned_partner_id=? ORDER BY created_at DESC").bind(ps.id).all();
+   const q=await env.DB.prepare("SELECT id,customer_name,phone,service,area,address,details,status,created_at,updated_at FROM bookings WHERE assigned_partner_id=? ORDER BY created_at DESC").bind(ps.id).all();
    return json({partner:{id:ps.id,name:ps.name},bookings:q.results||[]});
+  }
+  if(req.method==='POST'&&url.pathname==='/api/partner/booking-response'){
+   const b=await body(req),bookingId=String(b?.bookingId||''),decision=String(b?.decision||'');
+   if(!bookingId||!['ACCEPT','REJECT'].includes(decision))return json({error:'Booking ID और valid response जरूरी है।'},400);
+   const booking=await env.DB.prepare('SELECT id,status FROM bookings WHERE id=? AND assigned_partner_id=?').bind(bookingId,ps.id).first();
+   if(!booking)return json({error:'यह booking आपके account को assign नहीं है।'},403);
+   if(booking.status!=='ASSIGNED')return json({error:'इस booking का जवाब पहले ही दिया जा चुका है।'},409);
+   const next=decision==='ACCEPT'?'WORK_ACCEPTED':'PARTNER_REJECTED';
+   const changed=await env.DB.prepare("UPDATE bookings SET status=?,updated_at=datetime('now') WHERE id=? AND assigned_partner_id=? AND status='ASSIGNED'").bind(next,bookingId,ps.id).run();
+   if(!changed.meta?.changes)return json({error:'Booking status बदल चुका है। Refresh करें।'},409);
+   await env.DB.prepare("INSERT INTO project_updates(id,booking_id,status,note,visible_to_customer,created_at) VALUES(?,?,?,?,1,datetime('now'))").bind(id(),bookingId,next,decision==='ACCEPT'?'Partner ने booking स्वीकार की।':'Partner ने booking अस्वीकार की।').run();
+   return json({ok:true,status:next});
   }
   if(req.method==='POST'&&url.pathname==='/api/partner/project-update'){
    const b=await body(req),bookingId=String(b?.bookingId||''),status=String(b?.status||''),note=String(b?.note||'').slice(0,1000);
@@ -203,8 +215,8 @@ async function api(req,env,url){
    ]);
    if(!booking)return json({error:'Booking नहीं मिली।'},404);
    if(!partner)return json({error:'Active Partner नहीं मिला।'},404);
-   await env.DB.prepare("UPDATE bookings SET assigned_partner_id=?,updated_at=datetime('now') WHERE id=?").bind(partnerId,bookingId).run();
-   return json({ok:true,bookingId,partnerId});
+   await env.DB.prepare("UPDATE bookings SET assigned_partner_id=?,status='ASSIGNED',updated_at=datetime('now') WHERE id=?").bind(partnerId,bookingId).run();
+   return json({ok:true,bookingId,partnerId,status:'ASSIGNED'});
   }
   if(req.method==='GET'&&url.pathname==='/api/admin/partners'){
    const q=await env.DB.prepare("SELECT id,name,phone,status FROM partners ORDER BY created_at DESC").all();
@@ -225,8 +237,9 @@ async function api(req,env,url){
    return location?json({bookingId,...location}):json({error:'अभी इस Booking की location share नहीं हुई है।'},404);
   }
   if(req.method==='GET'&&url.pathname==='/api/admin/bookings'){
-   const q=await env.DB.prepare('SELECT id,customer_name,phone,service,area,status,created_at FROM bookings ORDER BY created_at DESC LIMIT 200').all();
-   return json({bookings:q.results||[]});
+   const q=await env.DB.prepare("SELECT b.id,b.customer_name,b.phone,b.service,b.area,b.address,b.details,b.status,b.assigned_partner_id,b.visit_fee_status,b.created_at,p.name AS partner_name,p.phone AS partner_phone FROM bookings b LEFT JOIN partners p ON p.id=b.assigned_partner_id ORDER BY b.created_at DESC LIMIT 200").all();
+   const partners=await env.DB.prepare("SELECT id,name,phone FROM partners WHERE status='ACTIVE' ORDER BY name").all();
+   return json({bookings:q.results||[],partners:partners.results||[]});
   }
   if(req.method==='POST'&&url.pathname==='/api/admin/project-update'){
    const b=await body(req);if(!b?.bookingId||!b.status)return json({error:'Booking ID और status जरूरी हैं।'},400);
