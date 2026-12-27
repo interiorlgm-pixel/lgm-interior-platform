@@ -156,12 +156,14 @@ async function api(req,env,url){
    return json({ok:true,locationId,recordedAt:new Date().toISOString()},201);
   }
   if(req.method==='POST'&&url.pathname==='/api/partner/quotation'){
-   const b=await body(req),labour=Number(b?.labourPaise),material=Number(b?.materialPaise),tax=Number(b?.taxPaise??0),discount=Number(b?.discountPaise??0);
-   if(!b?.bookingId||![labour,material,tax,discount].every(validPaise))return json({error:'Booking ID और valid non-negative whole-paise amounts जरूरी हैं।'},400);
-   const found=await env.DB.prepare('SELECT id FROM bookings WHERE id=? AND assigned_partner_id=?').bind(b.bookingId,ps.id).first();
-   if(!found)return json({error:'यह project आपके account को assign नहीं है।'},403);
-   const gross=labour+material+tax;if(!Number.isSafeInteger(gross)||discount>gross)return json({error:'Discount total से ज्यादा नहीं हो सकता या amount सीमा से बाहर है।'},400);
-   const v=await env.DB.prepare('SELECT COALESCE(MAX(version),0)+1 v FROM quotations WHERE booking_id=?').bind(b.bookingId).first(),qid=id(),total=gross-discount;
+   const b=await body(req),labour=Number(b?.labourPaise),material=Number(b?.materialPaise),tax=Number(b?.taxPaise??0),discountPercent=Number(b?.discountPercent??0);
+    if(!b?.bookingId||![labour,material,tax].every(validPaise)||![0,5,10,15].includes(discountPercent))return json({error:'Booking ID, valid amounts और 0/5/10/15% discount जरूरी है।'},400);
+    const [found,auth]=await Promise.all([env.DB.prepare('SELECT id FROM bookings WHERE id=? AND assigned_partner_id=?').bind(b.bookingId,ps.id).first(),env.DB.prepare("SELECT discount_authorized FROM partners WHERE id=? AND status='ACTIVE'").bind(ps.id).first()]);
+    if(!found)return json({error:'यह project आपके account को assign नहीं है।'},403);
+    if(discountPercent>0&&!Number(auth?.discount_authorized))return json({error:'Discount देने की अनुमति Admin से नहीं मिली है।'},403);
+    const gross=labour+material+tax;if(!Number.isSafeInteger(gross))return json({error:'Amount सीमा से बाहर है।'},400);
+    const discount=Math.round(gross*discountPercent/100);
+    const v=await env.DB.prepare('SELECT COALESCE(MAX(version),0)+1 v FROM quotations WHERE booking_id=?').bind(b.bookingId).first(),qid=id(),total=gross-discount;
    await env.DB.prepare("INSERT INTO quotations(id,booking_id,version,labour_amount_paise,material_amount_paise,tax_amount_paise,discount_paise,total_amount_paise,terms,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,'SENT',datetime('now'))").bind(qid,b.bookingId,v.v,labour,material,tax,discount,total,String(b.terms||'')).run();
    return json({id:qid,version:v.v,totalPaise:total},201);
   }
@@ -232,8 +234,13 @@ async function api(req,env,url){
    await env.DB.prepare("UPDATE bookings SET assigned_partner_id=?,status='ASSIGNED',updated_at=datetime('now') WHERE id=?").bind(partnerId,bookingId).run();
    return json({ok:true,bookingId,partnerId,status:'ASSIGNED'});
   }
-  if(req.method==='GET'&&url.pathname==='/api/admin/partners'){
-   const q=await env.DB.prepare("SELECT id,name,phone,status FROM partners ORDER BY created_at DESC").all();
+  if(req.method==='POST'&&url.pathname==='/api/admin/partner-discount-access'){
+    const b=await body(req),partnerId=String(b?.partnerId||''),allowed=b?.authorized===true;if(!partnerId)return json({error:'Partner ID जरूरी है।'},400);
+    const changed=await env.DB.prepare("UPDATE partners SET discount_authorized=? WHERE id=? AND status='ACTIVE'").bind(allowed?1:0,partnerId).run();
+    if(!changed.meta?.changes)return json({error:'Active partner नहीं मिला।'},404);return json({ok:true,authorized:allowed});
+   }
+   if(req.method==='GET'&&url.pathname==='/api/admin/partners'){
+   const q=await env.DB.prepare("SELECT id,name,phone,status,discount_authorized FROM partners ORDER BY created_at DESC").all();
    return json({partners:q.results||[]});
   }
   if(req.method==='POST'&&url.pathname==='/api/admin/partner-pin'){
@@ -267,10 +274,10 @@ async function api(req,env,url){
    return json({id:uid},201);
   }
   if(req.method==='POST'&&url.pathname==='/api/admin/quotation'){
-   const b=await body(req),labour=Number(b?.labourPaise),material=Number(b?.materialPaise),tax=Number(b?.taxPaise??0),discount=Number(b?.discountPaise??0);
-   if(!b?.bookingId||![labour,material,tax,discount].every(validPaise))return json({error:'Booking ID और valid non-negative whole-paise amounts जरूरी हैं।'},400);
-   const found=await env.DB.prepare('SELECT id FROM bookings WHERE id=?').bind(b.bookingId).first();if(!found)return json({error:'Booking नहीं मिली।'},404);
-   const v=await env.DB.prepare('SELECT COALESCE(MAX(version),0)+1 v FROM quotations WHERE booking_id=?').bind(b.bookingId).first(),gross=labour+material+tax;if(!Number.isSafeInteger(gross)||discount>gross)return json({error:'Discount total से ज्यादा नहीं हो सकता या amount सीमा से बाहर है।'},400);const total=gross-discount,qid=id();
+   const b=await body(req),labour=Number(b?.labourPaise),material=Number(b?.materialPaise),tax=Number(b?.taxPaise??0),discountPercent=Number(b?.discountPercent??0);
+    if(!b?.bookingId||![labour,material,tax].every(validPaise)||![0,5,10,15].includes(discountPercent))return json({error:'Booking ID, valid amounts और 0/5/10/15% discount जरूरी है।'},400);
+    const found=await env.DB.prepare('SELECT id FROM bookings WHERE id=?').bind(b.bookingId).first();if(!found)return json({error:'Booking नहीं मिली।'},404);
+    const v=await env.DB.prepare('SELECT COALESCE(MAX(version),0)+1 v FROM quotations WHERE booking_id=?').bind(b.bookingId).first(),gross=labour+material+tax;if(!Number.isSafeInteger(gross))return json({error:'Amount सीमा से बाहर है۔'},400);const discount=Math.round(gross*discountPercent/100),total=gross-discount,qid=id();
    await env.DB.prepare("INSERT INTO quotations(id,booking_id,version,labour_amount_paise,material_amount_paise,tax_amount_paise,discount_paise,total_amount_paise,terms,status,created_at) VALUES(?,?,?,?,?,?,?,?,?, 'SENT',datetime('now'))").bind(qid,b.bookingId,v.v,labour,material,tax,discount,total,String(b.terms||'')).run();
    return json({id:qid,version:v.v,totalPaise:total},201);
   }
