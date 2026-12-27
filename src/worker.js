@@ -160,7 +160,7 @@ async function api(req,env,url){
   await env.DB.prepare("INSERT INTO admin_login_limits(ip_hash,window_started_at,attempts) VALUES(?,datetime('now'),1) ON CONFLICT(ip_hash) DO UPDATE SET attempts=CASE WHEN window_started_at<datetime('now','-15 minutes') THEN 1 ELSE attempts+1 END,window_started_at=CASE WHEN window_started_at<datetime('now','-15 minutes') THEN datetime('now') ELSE window_started_at END").bind(ipHash).run();
   const attempt=await env.DB.prepare('SELECT attempts FROM admin_login_limits WHERE ip_hash=?').bind(ipHash).first();
   if(Number(attempt?.attempts||0)>8)return json({error:'बहुत अधिक प्रयास हुए हैं। 15 मिनट बाद कोशिश करें।'},429);
-  if(!safeEqual(String(b?.password||''),env.ADMIN_PASSWORD))return json({error:'Admin password गलत है।'},401);
+  if(String(b?.email||'').trim().toLowerCase()!=='interiorlgm@gmail.com'||!safeEqual(String(b?.password||''),env.ADMIN_PASSWORD))return json({error:'Email या password गलत है।'},401);
   await env.DB.prepare('DELETE FROM admin_login_limits WHERE ip_hash=?').bind(ipHash).run();
   const token=b64url(crypto.getRandomValues(new Uint8Array(32))),sid=crypto.randomUUID();
   await env.DB.prepare("INSERT INTO admin_sessions(id,token_hash,expires_at,created_at) VALUES(?,?,datetime('now','+8 hours'),datetime('now'))").bind(sid,await digest(token)).run();
