@@ -1,4 +1,4 @@
-name = "odd-rice-16f7"
+name = "tiny-credit-f083"
 main = "src/worker.js"
 compatibility_date = "2026-12-20"
 
@@ -12,4 +12,3 @@ binding = "DB"
 database_name = "lgm-interior-preview-db"
 database_id = "e96ac6ff-bf80-47c0-9f42-194a27bf314e"
 migrations_dir = "migrations"
-
