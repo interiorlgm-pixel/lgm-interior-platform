@@ -1,6 +1,7 @@
 name = "lgm-interior-new"
 main = "src/worker.js"
 compatibility_date = "2026-12-20"
+account_id = "dbc268175be2647c8f088ea283c2b9e3"
 
 [assets]
 directory = "./public"
