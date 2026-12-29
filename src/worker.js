@@ -54,7 +54,8 @@ async function verifyOtp(req,env,role,subject,code,bookingId){
   await env.DB.prepare('UPDATE login_otps SET attempts=attempts+1 WHERE id=?').bind(row.id).run();
   return {error:'OTP गलत है। दोबारा जाँचें।',status:401};
  }
- await env.DB.prepare('UPDATE login_otps SET used_at=? WHERE id=? AND used_at IS NULL').bind(now,row.id).run();
+ const consumed=await env.DB.prepare('UPDATE login_otps SET used_at=? WHERE id=? AND used_at IS NULL AND attempts<5').bind(now,row.id).run();
+ if(!consumed.meta||consumed.meta.changes!==1)return {error:'OTP पहले ही इस्तेमाल हो चुका है। नया OTP मँगाएँ।',status:401};
  return {ok:true,row};
 }
 
@@ -62,10 +63,11 @@ async function api(req,env,url){
  if(req.method==='OPTIONS')return new Response(null,{headers:{'access-control-allow-origin':'same-origin','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'content-type'}});
  if(!env.DB)return json({error:'Database binding DB is not configured'},503);
 
+ if(req.method==='POST'&&url.pathname==='/api/customer/logout'){if(!sameOrigin(req))return json({error:'Invalid request origin'},403);return json({ok:true},200,{'set-cookie':cookie('',0)});}
  if(req.method==='POST'&&url.pathname==='/api/customer/otp/request'){
   if(!sameOrigin(req))return json({error:'Invalid request origin'},403);
   const b=await body(req),phone=String(b?.phone||''),bookingId=String(b?.bookingId||'');
-  if(!/^\\d{10}$/.test(phone)||!bookingId)return json({error:'Registered mobile number and Booking ID required'},400);
+  if(!/^\d{10}$/.test(phone)||!bookingId)return json({error:'Registered mobile number and Booking ID required'},400);
   const booking=await env.DB.prepare('SELECT id FROM bookings WHERE id=? AND phone=?').bind(bookingId,phone).first();
   if(!booking)return json({error:'Mobile number ya Booking ID sahi nahi hai'},404);
   const r=await issueOtp(req,env,'customer',phone,bookingId);return json(r,r.status||200);
@@ -73,7 +75,7 @@ async function api(req,env,url){
  if(req.method==='POST'&&url.pathname==='/api/customer/otp/verify'){
   if(!sameOrigin(req))return json({error:'Invalid request origin'},403);
   const b=await body(req),phone=String(b?.phone||''),bookingId=String(b?.bookingId||'');
-  if(!/^\\d{10}$/.test(phone)||!bookingId||!/^\\d{6}$/.test(String(b?.otp||'')))return json({error:'Mobile, Booking ID and 6-digit OTP required'},400);
+  if(!/^\d{10}$/.test(phone)||!bookingId||!/^\d{6}$/.test(String(b?.otp||'')))return json({error:'Mobile, Booking ID and 6-digit OTP required'},400);
   const v=await verifyOtp(req,env,'customer',phone,b.otp,bookingId);if(!v.ok)return json({error:v.error},v.status);
   const row=await env.DB.prepare('SELECT id,service,area,status,created_at,appointment_date,appointment_slot,request_type FROM bookings WHERE id=? AND phone=?').bind(bookingId,phone).first();
   if(!row)return json({error:'Booking not found'},404);
@@ -83,7 +85,7 @@ async function api(req,env,url){
  if(req.method==='POST'&&url.pathname==='/api/partner/otp/request'){
   if(!sameOrigin(req))return json({error:'Invalid request origin'},403);
   const b=await body(req),phone=String(b?.phone||'');
-  if(!/^\\d{10}$/.test(phone))return json({error:'10 digit registered mobile number required'},400);
+  if(!/^\d{10}$/.test(phone))return json({error:'10 digit registered mobile number required'},400);
   const partner=await env.DB.prepare("SELECT id FROM partners WHERE phone=? AND status='ACTIVE'").bind(phone).first();
   if(!partner)return json({error:'Active partner account nahi mila'},404);
   const r=await issueOtp(req,env,'partner',phone,null);return json(r,r.status||200);
@@ -91,7 +93,7 @@ async function api(req,env,url){
  if(req.method==='POST'&&url.pathname==='/api/partner/otp/verify'){
   if(!sameOrigin(req))return json({error:'Invalid request origin'},403);
   const b=await body(req),phone=String(b?.phone||'');
-  if(!/^\\d{10}$/.test(phone)||!/^\\d{6}$/.test(String(b?.otp||'')))return json({error:'Registered mobile and 6-digit OTP required'},400);
+  if(!/^\d{10}$/.test(phone)||!/^\d{6}$/.test(String(b?.otp||'')))return json({error:'Registered mobile and 6-digit OTP required'},400);
   const v=await verifyOtp(req,env,'partner',phone,b.otp,null);if(!v.ok)return json({error:v.error},v.status);
   const p=await env.DB.prepare("SELECT id,name FROM partners WHERE phone=? AND status='ACTIVE'").bind(phone).first();
   if(!p)return json({error:'Active partner account nahi mila'},404);
@@ -104,7 +106,7 @@ async function api(req,env,url){
  }
  if(req.method==='POST'&&url.pathname==='/api/admin/otp/verify'){
   if(!sameOrigin(req))return json({error:'Invalid request origin'},403);
-  const b=await body(req);if(!/^\\d{6}$/.test(String(b?.otp||'')))return json({error:'6-digit OTP required'},400);
+  const b=await body(req);if(!/^\d{6}$/.test(String(b?.otp||'')))return json({error:'6-digit OTP required'},400);
   const v=await verifyOtp(req,env,'admin','interiorlgm@gmail.com',b.otp,null);if(!v.ok)return json({error:v.error},v.status);
   const token=await makeSession({sub:'admin',role:'admin',iat:Date.now(),exp:Date.now()+8*60*60*1000},env.SESSION_SECRET);
   return json({ok:true,role:'admin',expiresIn:28800},200,{'set-cookie':cookie(token,28800)});
