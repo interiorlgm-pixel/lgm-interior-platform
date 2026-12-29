@@ -18,7 +18,7 @@ const otpCode=()=>String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).
 async function otpDigest(code,secret,role,subject){return sign(role+':'+subject+':'+code,secret)}
 async function sendWhatsAppOtp(env,phone,code){
  if(!env.WHATSAPP_ACCESS_TOKEN||!env.WHATSAPP_PHONE_NUMBER_ID||!env.WHATSAPP_OTP_TEMPLATE)return {ok:false,reason:'WhatsApp OTP is not configured'};
- const version=env.META_GRAPH_VERSION||'v25.0';
+ const version=env.META_GRAPH_VERSION||'v27.0';
  const response=await fetch('https://graph.facebook.com/'+version+'/'+env.WHATSAPP_PHONE_NUMBER_ID+'/messages',{method:'POST',headers:{authorization:'Bearer '+env.WHATSAPP_ACCESS_TOKEN,'content-type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:'91'+phone,type:'template',template:{name:env.WHATSAPP_OTP_TEMPLATE,language:{code:env.WHATSAPP_TEMPLATE_LANG||'en_US'},components:[{type:'body',parameters:[{type:'text',text:code}]},{type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:code}]}]}})});
  if(!response.ok){const detail=await response.text();return {ok:false,reason:'WhatsApp provider rejected the OTP request',detail:detail.slice(0,500)}}
  return {ok:true};
