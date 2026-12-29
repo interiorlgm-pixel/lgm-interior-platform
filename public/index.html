@@ -157,8 +157,10 @@ footer{color:#64786d}
   <section id="admin" class="portal">
    <div class="portalHead"><h2>Admin Dashboard</h2><span class="tag">ADMIN CONTROL</span></div>
    <div class="panel" id="adminLoginPanel">
-    <h3>Secure Admin Login</h3><p class="muted">यह प्रवेश केवल अधिकृत LGM Admin के लिए है। अपना Admin Password डालें।</p>
-    <form id="adminLoginForm"><div class="field"><label for="adminPassword">Admin Password</label><input id="adminPassword" name="password" type="password" autocomplete="current-password" required minlength="12" placeholder="Admin password"></div><button class="btn" type="submit">Login to Admin</button></form>
+    <h3>Secure Admin Login</h3><p class="muted">Admin OTP केवल registered email interiorlgm@gmail.com पर भेजा जाएगा।</p>
+    <button class="btn" type="button" onclick="requestAdminOtp()">Admin Email OTP भेजें</button>
+    <div class="field"><label for="adminOtp">Email OTP</label><input id="adminOtp" inputmode="numeric" maxlength="6" placeholder="6 digit OTP"></div>
+    <button class="btn" type="button" onclick="verifyAdminOtp()">Verify OTP & Login</button>
     <div id="adminLoginMsg" class="notice hide" aria-live="polite"></div>
    </div>
    <div id="adminPrivateArea" class="hide">
