@@ -9,6 +9,6 @@ run_worker_first = ["/api/*"]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "lgm-interior-db"
-database_id = "73c0abbf-569c-4a46-8080-f65548e06495"
+database_name = "lgm-interior-previewdb"
+database_id = "dbc268175be2647c8f088ea283c2b9e3"
 migrations_dir = "migrations"
