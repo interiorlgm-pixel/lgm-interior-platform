@@ -3,7 +3,7 @@
 This branch adds role-specific OTP login to the existing main platform without replacing the booking, quotation, payment, partner, or admin APIs.
 
 ## Login behavior
-- Customer: registered mobile + Booking ID, then WhatsApp OTP.
+- Customer: registered mobile number, then WhatsApp OTP (no Booking ID required).
 - Partner: active partner's registered mobile, then WhatsApp OTP.
 - Admin: fixed recipient interiorlgm@gmail.com, then email OTP via Resend.
 - Existing customer Booking-ID-only, partner PIN, and admin password login endpoints are disabled (HTTP 410).
