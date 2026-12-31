@@ -79,7 +79,7 @@ async function api(req,env,url){
   return json({ok:true},200,{'set-cookie':sessionCookie(token)});
  }
 
- if(req.method==='POST'&&url.pathname==='/api/customer/login'){
+ if(req.method==='POST'&&url.pathname==='/api/customer/login'){return json({error:'Booking ID login requires WhatsApp OTP.'},410);
   const b=await body(req);const bid=String(b?.bookingId||'').trim().toUpperCase();const phone=String(b?.phone||'').replace(/\D/g,'');
   if(!/^LGM-[A-Z0-9-]{8,80}$/.test(bid)||!/^[6-9]\d{9}$/.test(phone))return json({error:'सही Mobile Number और Booking ID डालें।'},400);
   const ip=req.headers.get('cf-connecting-ip')||'unknown';const ipHash=await digest(ip);
@@ -166,7 +166,7 @@ async function api(req,env,url){
   return json({ok:true,name:p.name},200,{'set-cookie':sessionCookie(token,28800,'lgm_partner_session')});
  }
 
- if(req.method==='POST'&&url.pathname==='/api/partner/login'){
+ if(req.method==='POST'&&url.pathname==='/api/partner/login'){return json({error:'Partner PIN login disabled. Use WhatsApp OTP.'},410);
   const b=await body(req),phone=String(b?.phone||'').replace(/\D/g,''),pin=String(b?.pin||'');
   if(!env.PARTNER_PIN_SECRET||env.PARTNER_PIN_SECRET.length<32)return json({error:'Partner PIN secret must be at least 32 characters.'},503);
   if(!/^[6-9]\d{9}$/.test(phone)||!/^\d{6}$/.test(pin))return json({error:'Mobile Number या 6-digit PIN सही नहीं है।'},400);
@@ -251,7 +251,7 @@ async function api(req,env,url){
   return json({ok:true},200,{'set-cookie':sessionCookie(token,28800,ADMIN_COOKIE)});
  }
 
- if(req.method==='POST'&&url.pathname==='/api/admin/login'){
+ if(req.method==='POST'&&url.pathname==='/api/admin/login'){return json({error:'Admin password login disabled. Use email OTP.'},410);
   const b=await body(req);
   if(!env.ADMIN_PASSWORD||env.ADMIN_PASSWORD.length<12)return json({error:'Admin password secret must be at least 12 characters.'},503);
   const ipHash=await digest(req.headers.get('cf-connecting-ip')||'unknown');
