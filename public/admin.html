@@ -19,5 +19,5 @@ async function loadRatings(){try{const d=await api('/api/admin/reviews');$('rati
 function showDash(){$('login').classList.add('hidden');$('dash').classList.remove('hidden');load();loadRatings();loadDiscountPartners();clearInterval(timer);timer=setInterval(()=>{load();loadRatings();loadDiscountPartners()},15000)}
 function showLogin(){$('dash').classList.add('hidden');$('login').classList.remove('hidden');clearInterval(timer)}
 $('requestOtpBtn').onclick=async()=>{try{const d=await api('/api/admin/otp/request',{method:'POST',body:'{}'});$('loginMsg').textContent=d.message}catch(e){$('loginMsg').textContent=e.message}};$('loginBtn').onclick=async()=>{try{await api('/api/admin/otp/verify',{method:'POST',body:JSON.stringify({otp:$('otp').value})});showDash()}catch(e){$('loginMsg').textContent=e.message}};
-$('password').addEventListener('keydown',e=>{if(e.key==='Enter')$('loginBtn').click()});$('refresh').onclick=load;$('logout').onclick=async()=>{await api('/api/admin/logout',{method:'POST',body:'{}'});showLogin()};api('/api/admin/summary').then(showDash).catch(()=>showLogin());
+$('refresh').onclick=load;$('logout').onclick=async()=>{await api('/api/admin/logout',{method:'POST',body:'{}'});showLogin()};api('/api/admin/summary').then(showDash).catch(()=>showLogin());
 </script></body></html>
