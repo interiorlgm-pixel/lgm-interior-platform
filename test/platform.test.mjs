@@ -82,7 +82,7 @@ test('Customer and Partner sign in with registered mobile WhatsApp OTP; customer
   assert.ok(worker.includes("url.pathname==='/api/customer/otp/verify'"));
   assert.ok(worker.includes("url.pathname==='/api/partner/otp/request'"));
   assert.ok(worker.includes("url.pathname==='/api/partner/otp/verify'"));
-  assert.match(customerHtml, /Registered Mobile Number/);
+  assert.match(customerHtml, /placeholder="Mobile Number"/);
   assert.doesNotMatch(customerHtml, /id="bookingId"|bookingId:\$\(/);
   assert.match(partnerHtml, /WhatsApp OTP भेजें/);
   assert.match(partnerHtml, /Verify OTP & Login/);
