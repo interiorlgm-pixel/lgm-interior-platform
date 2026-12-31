@@ -14,69 +14,27 @@ A separate LGM Interior customer, partner and admin service platform built on Cl
 - Razorpay payment-link creation for ₹99 site visit fee and approved-project 35% / 45% / final balance stages.
 - Razorpay webhook HMAC verification, event idempotency, amount/currency checks and exactly-once booking payment ledger updates.
 - Admin password throttling, customer/partner login throttling, secure HttpOnly session cookies and same-origin write protection.
+- Admin-only email OTP login on the dedicated Admin dashboard; customer and partner login routes remain unchanged.
 
-## Preview deployment configuration
+## Cloudflare Worker Previews
 
-The current branch is intentionally configured for the separate test Worker:
+- Preview branch: `feature/admin-email-otp-only`
+- Worker name in `wrangler.toml`: `lgm-interior-platform`
+- Preview D1 database: `lgm-interior-preview-db` (preview-only database ID in `wrangler.toml`)
+- Preview command in Cloudflare Workers Builds: `npx wrangler preview`
+- Preview builds must be enabled for non-production branches. Each branch Preview has its own variables, secrets and bindings; Production settings are not inherited.
+- Cloudflare's Preview command requires Wrangler 4.135.0 or later. Check the Cloudflare build log for the Preview URL and any Wrangler error if no Preview deployment appears.
+- Do not merge or deploy this branch to Production until Preview login and email delivery have been tested.
 
-- Worker name: `lgm-interior-platform-test`
-- D1 database: `lgm-interior-preview-db`
-- Private R2 bucket binding: `PARTNER_FILES` → `lgm-interior-partner-files`
-- D1 database ID in `wrangler.toml`: preview-only ID
+## Admin email OTP Preview configuration
 
-Do not replace the preview D1 ID with a production database ID. Do not deploy this branch to the legacy website.
+Configure these in Cloudflare Worker **Previews Base** only:
+- `RESEND_API_KEY` as a Secret.
+- `RESEND_FROM` as a Variable, for example `LGM Interior <auth@lgminterior.com>`.
+- `SESSION_SECRET` as a Secret containing at least 32 random characters.
 
-## Private Partner document storage
+Apply `migrations/0013_admin_email_otp.sql` to the Preview D1 database before testing. Never commit or share secret values. Verify email delivery to `interiorlgm@gmail.com` and successful Admin dashboard login before considering the change ready for Production.
 
-Create the private R2 bucket `lgm-interior-partner-files` and attach it to the test Worker using the `PARTNER_FILES` binding. Do not enable public access or publish an r2.dev URL. Partner photo (JPG/PNG/WebP, up to 5 MB) and prior-company skill/experience certificate (PDF/JPG/PNG, up to 10 MB) are mandatory. Files are stored under random application-specific keys; only authenticated Admin routes can retrieve them.
+## Safety
 
-## Cloudflare Worker secrets required for the preview
-
-Set these in the **test Worker only**; never commit secret values:
-
-- `ADMIN_PASSWORD`: a long unique Admin password.
-- `PARTNER_PIN_SECRET`: a randomly generated high-entropy secret used to hash partner PINs.
-- `RAZORPAY_KEY_ID`: Razorpay test key ID initially.
-- `RAZORPAY_KEY_SECRET`: matching Razorpay test key secret.
-- `RAZORPAY_WEBHOOK_SECRET`: a strong webhook secret matching the Razorpay webhook configuration.
-
-Configure the Razorpay webhook URL:
-
-`https://<test-worker-domain>/api/payments/razorpay/webhook`
-
-Subscribe to `payment_link.paid`. Test payments in Razorpay test mode first. The Admin creates a payment link and shares it with the customer; only a verified webhook changes the payment ledger. Manual paid marking is intentionally unavailable.
-
-## D1 migrations
-
-Apply migrations in order, once each, to the **preview D1 database only**:
-
-1. `0001_initial.sql`
-2. `0002_customer_portal.sql`
-3. `0003_admin_dashboard.sql`
-4. `0004_partner_access.sql`
-5. `0005_admin_login_limits.sql`
-6. `0006_partner_location_tracking.sql`
-7. `0007_payment_webhook_events.sql`
-8. `0008_payment_settlement_guard.sql`
-9. `0009_partner_joining_test.sql`
-10. `0010_partner_private_documents.sql`
-
-Do not run these migrations against the legacy site's database. Confirm the migration history before retrying any failed migration.
-
-## Verification
-
-GitHub Actions runs:
-
-- Worker JavaScript syntax validation.
-- Browser inline-script syntax validation.
-- Root/asset HTML parity.
-- Frontend-to-Worker API route parity.
-- Customer discount isolation.
-- Login hardening, payment webhook and tracking regression checks.
-- SQLite execution of all D1 migrations in sequence.
-
-Live end-to-end verification still requires the preview Worker secrets, Razorpay test credentials and a real test booking. Do not call payment collection production-ready until a test payment and verified webhook have both succeeded.
-
-## Deployment safety
-
-This branch is for the separate test Worker. Keep the legacy website and its calculator untouched. Merge/deploy to the production Worker only after preview database migrations, secrets, Razorpay test payments, login, booking, quotation approval, partner assignment and GPS tracking have all been verified.
+This branch is for Preview testing. Do not change Production secrets, the production database, or the legacy website while testing. Customer and Partner login must remain unchanged.

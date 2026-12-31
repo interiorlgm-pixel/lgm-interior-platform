@@ -6,6 +6,7 @@ import vm from 'node:vm';
 const worker = fs.readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
 const publicHtml = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
 const rootHtml = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const adminHtml = fs.readFileSync(new URL('../public/admin.html', import.meta.url), 'utf8');
 
 test('Pages root and Worker asset entrypoints stay identical', () => {
   assert.equal(rootHtml, publicHtml);
@@ -68,13 +69,24 @@ test('partner project updates and GPS locations are authenticated routes', () =>
   assert.match(worker, /partner_location_updates/);
 });
 
-test('database migrations are numbered consecutively from 0001 through 0012', () => {
+test('database migrations are numbered consecutively from 0001 through 0013', () => {
   const dir = new URL('../migrations/', import.meta.url);
   const files = fs.readdirSync(dir).filter(name => /^\d{4}_.*\.sql$/.test(name)).sort();
-  assert.equal(files.length, 12);
+  assert.equal(files.length, 13);
   files.forEach((name, index) => assert.equal(name.slice(0, 4), String(index + 1).padStart(4, '0')));
 });
 
+
+
+test('Admin uses email OTP while customer and partner login routes remain unchanged', () => {
+  assert.ok(worker.includes("url.pathname==='/api/admin/otp/request'"));
+  assert.ok(worker.includes("url.pathname==='/api/admin/otp/verify'"));
+  assert.ok(worker.includes('RESEND_API_KEY'));
+  assert.ok(worker.includes("url.pathname==='/api/customer/login'"));
+  assert.ok(worker.includes("url.pathname==='/api/partner/login'"));
+  assert.match(adminHtml, /requestOtpBtn/);
+  assert.match(adminHtml, /Verify OTP & Login/);
+});
 
 test('partner joining test is server-scored and admin can review submitted results', () => {
   assert.match(worker, /PARTNER_QUIZ/);
