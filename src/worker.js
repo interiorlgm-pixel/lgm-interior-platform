@@ -48,7 +48,7 @@ async function verifyLoginOtp(env,role,subject,code,bookingId=null){
  if(Number(row.attempts)>=5)return {error:'बहुत गलत प्रयास हुए। नया OTP मँगाएँ।',status:429};
  if(role==='customer'&&row.booking_id!==bookingId)return {error:'Booking ID OTP request से match नहीं करता।',status:401};
  const hash=await otpHash(String(code||''),env,role,subject);
- if(!safeEqual(hash,row.code_hash)){await env.DB.prepare('UPDATE login_otps SET attempts=attempts+1 WHERE id=? AND used_at IS NULL').bind(row.id).run();return {error:'OTP गलत है।',status:401};}
+ if(!safeEqual(hash,row.code_hash)){const failed=await env.DB.prepare('UPDATE login_otps SET attempts=attempts+1 WHERE id=? AND used_at IS NULL AND attempts<5').bind(row.id).run();if(Number(failed.meta?.changes)!==1)return {error:'बहुत गलत प्रयास हुए। नया OTP मँगाएँ।',status:429};return {error:'OTP गलत है।',status:401};}
  const used=await env.DB.prepare('UPDATE login_otps SET used_at=? WHERE id=? AND used_at IS NULL AND attempts<5').bind(now,row.id).run();
  if(Number(used.meta?.changes)!==1)return {error:'OTP पहले ही इस्तेमाल हो चुका है।',status:401};
  return {ok:true};
