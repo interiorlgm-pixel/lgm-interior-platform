@@ -12,15 +12,15 @@ test('Pages root and Worker asset entrypoints stay identical', () => {
 });
 
 test('all inline browser scripts parse', () => {
-  const scripts = [...publicHtml.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)];
+  const scripts = [...publicHtml.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)];
   assert.ok(scripts.length > 0, 'expected an inline browser script');
   scripts.forEach((match, index) => new vm.Script(match[1], { filename: 'public/index.html:inline-' + (index + 1) }));
 });
 
 test('every frontend API call has a Worker route', () => {
-  const frontendCalls = [...publicHtml.matchAll(/api\\(['"]([^'"]+)['"]/g)]
+  const frontendCalls = [...publicHtml.matchAll(/api\(['"]([^'"]+)['"]/g)]
     .map(match => '/api' + match[1].split('?')[0]);
-  const workerRoutes = new Set([...worker.matchAll(/url\\.pathname\\s*===\\s*['"]([^'"]+)['"]/g)].map(match => match[1]));
+  const workerRoutes = new Set([...worker.matchAll(/url\.pathname\s*===\s*['"]([^'"]+)['"]/g)].map(match => match[1]));
   const missing = [...new Set(frontendCalls)].filter(path => !workerRoutes.has(path));
   assert.deepEqual(missing, [], 'Missing Worker routes: ' + missing.join(', '));
 });
@@ -34,7 +34,7 @@ test('public homepage contains customer services and booking only', () => {
 });
 
 test('booking detail is not exposed by an unauthenticated ID-only route', () => {
-  assert.doesNotMatch(worker, /url\\.pathname\\.startsWith\\(['"]\\/api\\/bookings\\/['"]\\)/);
+  assert.doesNotMatch(worker, /url\.pathname\.startsWith\(['"]\/api\/bookings\/['"]\)/);
   assert.ok(worker.includes("url.pathname==='/api/customer/portal'"));
 });
 
@@ -47,16 +47,16 @@ test('Admin login throttling and same-origin write protection exist', () => {
 test('payment links are server-priced and webhook signatures are verified', () => {
   assert.match(worker, /createRazorpayPaymentLink/);
   assert.match(worker, /razorpaySignature/);
-  assert.match(worker, /payment_link\\.paid/);
+  assert.match(worker, /payment_link\.paid/);
   assert.match(worker, /PROJECT_ADVANCE/);
   assert.match(worker, /PROJECT_MILESTONE/);
   assert.match(worker, /PROJECT_FINAL/);
   assert.match(worker, /settlement_applied_at/);
   assert.match(worker, /x-razorpay-event-id/);
   assert.match(worker, /reference_id:paymentId/);
-  assert.match(worker, /previous\\?\\.processing_status==='PROCESSED'/);
+  assert.match(worker, /previous\?\.processing_status==='PROCESSED'/);
   assert.match(worker, /processing_status==='FAILED'/);
-  assert.doesNotMatch(worker, /\\/api\\/admin\\/payment-verify/);
+  assert.doesNotMatch(worker, /\/api\/admin\/payment-verify/);
   assert.doesNotMatch(publicHtml, /createPaymentLink/);
 });
 
@@ -70,7 +70,7 @@ test('partner project updates and GPS locations are authenticated routes', () =>
 
 test('database migrations are numbered consecutively from 0001 through 0013', () => {
   const dir = new URL('../migrations/', import.meta.url);
-  const files = fs.readdirSync(dir).filter(name => /^\\d{4}_.*\\.sql$/.test(name)).sort();
+  const files = fs.readdirSync(dir).filter(name => /^\d{4}_.*\.sql$/.test(name)).sort();
   assert.equal(files.length, 13);
   files.forEach((name, index) => assert.equal(name.slice(0, 4), String(index + 1).padStart(4, '0')));
 });
@@ -84,8 +84,8 @@ test('partner joining test is server-scored and admin can review submitted resul
 });
 
 test('partner application requires photo and certificate in private R2 storage', () => {
-  assert.match(worker, /PARTNER_FILES\\.put/);
-  assert.match(worker, /PARTNER_FILES\\.get/);
+  assert.match(worker, /PARTNER_FILES\.put/);
+  assert.match(worker, /PARTNER_FILES\.get/);
   assert.ok(worker.includes("url.pathname==='/api/admin/application-file'"));
   assert.match(worker, /photo_key/);
   assert.match(worker, /certificate_key/);
