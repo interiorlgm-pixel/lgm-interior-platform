@@ -1,0 +1,7 @@
+{
+  "name": "lgm-interior-platform",
+  "private": true,
+  "devDependencies": {
+    "wrangler": "4.135.0"
+  }
+}
