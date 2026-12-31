@@ -54,6 +54,15 @@
 </div>
 <div id="paintEstimate" class="notice" aria-live="polite">Area डालें — आपका estimate यहाँ दिखेगा।</div>
 <p style="font-size:12px;color:#607568;margin-bottom:0">Calculation: Carpet Area × 3.9 = Estimated Paint Area. Rates per sq ft. Actual quantity, surface condition, material and final price site inspection के बाद confirm होंगे।</p>
+</div>
+<div class="ratebox" style="margin-top:20px;border:1px solid #dceade">
+<h3>Waterproofing Rate Calculator</h3><p>Terrace, bathroom या wall का area डालकर शुरुआती खर्च देखें।</p>
+<div class="grid" style="margin-top:14px">
+<div class="field"><label for="waterType">Waterproofing Type</label><select id="waterType"><option value="terrace">Terrace — ₹28 / sq ft</option><option value="bathroom">Bathroom — ₹50 / sq ft</option><option value="wall">Wall — ₹2,400 up to 40 sq ft; then ₹60 / sq ft</option></select></div>
+<div class="field"><label for="waterArea">Area (sq ft)</label><input id="waterArea" type="number" min="1" max="100000" step="1" placeholder="जैसे 100"></div>
+</div>
+<div id="waterEstimate" class="notice" aria-live="polite">Area डालें — आपका waterproofing estimate यहाँ दिखेगा।</div>
+<p style="font-size:12px;color:#607568;margin-bottom:0">Terrace: Asian Paints Damp Proof, 2 coats; bathroom: Dr. Fixit URP. Material + labour included as applicable. Bathroom old tile removal extra. Wall rate is ₹2,400 per wall up to 40 sq ft; above 40 sq ft, ₹60 per sq ft for full wall area. Final quote after site inspection.</p>
 </div></div></section>
 <section class="section" id="booking"><div class="heading"><span class="eyebrow">LET'S GET STARTED</span><h2>Book Your Site Visit</h2><p>अपनी details भेजें — हमारी टीम आपसे संपर्क करेगी</p></div><div class="book"><aside class="bookintro"><h3>आपका project, हमारी जिम्मेदारी</h3><p>अपनी requirement और location बताएं। Site visit के बाद आपकी जरूरत के अनुसार estimate और next steps साझा किए जाएंगे।</p><p><b>Call:</b> 7703907019</p><p><b>Email:</b> interiorlgm@gmail.com</p><p><b>Service Area:</b> Delhi</p></aside><div class="formbox">
 <form id="bookingForm"><div class="grid">
@@ -76,6 +85,9 @@ function calculatePaint(){const area=Number(carpetArea.value);if(!Number.isFinit
 const paintArea=area*3.9;const rows=paintRates[paintType.value].map(([name,min,max])=>'<div style="padding:12px 0;border-bottom:1px solid #e5eee7"><b>'+name+'</b><br><strong style="color:#07552d;font-size:18px">'+formatINR(paintArea*min)+' – '+formatINR(paintArea*max)+'</strong><small style="display:block;color:#607568">'+min+'–'+max+' / sq ft</small></div>').join('');
 paintEstimate.innerHTML='<b>Estimated Paint Area:</b> '+paintArea.toLocaleString('en-IN',{maximumFractionDigits:1})+' sq ft'+rows+'<small style="display:block;margin-top:10px;color:#607568">यह शुरुआती अनुमान है। Final quotation site measurement और surface condition के बाद।</small>'}
 paintType.addEventListener('change',calculatePaint);carpetArea.addEventListener('input',calculatePaint);
+const waterType=document.getElementById('waterType'),waterArea=document.getElementById('waterArea'),waterEstimate=document.getElementById('waterEstimate');
+function calculateWater(){const area=Number(waterArea.value);if(!Number.isFinite(area)||area<=0){waterEstimate.textContent='कृपया Area (sq ft) डालें।';return}if(area>100000){waterEstimate.textContent='कृपया 1,00,000 sq ft या उससे कम area डालें।';return}let amount=0,detail='';if(waterType.value==='terrace'){amount=area*28;detail='₹28 / sq ft'}else if(waterType.value==='bathroom'){amount=area*50;detail='₹50 / sq ft'}else{amount=area<=40?2400:area*60;detail=area<=40?'₹2,400 per wall (up to 40 sq ft)':'₹60 / sq ft for full wall area'}waterEstimate.innerHTML='<b>Estimated Waterproofing Cost:</b> <strong style="color:#07552d;font-size:22px">'+formatINR(amount)+'</strong><small style="display:block;color:#607568;margin-top:6px">'+detail+' • Area: '+area.toLocaleString('en-IN')+' sq ft</small><small style="display:block;color:#607568;margin-top:8px">यह शुरुआती अनुमान है। Final quotation site inspection और surface condition के बाद confirm होगा।</small>'}
+waterType.addEventListener('change',calculateWater);waterArea.addEventListener('input',calculateWater);
 const serviceCards=[...document.querySelectorAll('.service[data-service]')];
 const serviceDetails=document.getElementById('serviceDetails'),catalogue=document.getElementById('catalogue'),rates=document.getElementById('rates');
 const serviceSelect=document.getElementById('service');
