@@ -13,10 +13,107 @@ function cookie(value,maxAge){return `lgm_session=${value}; HttpOnly; Secure; Sa
 function sameOrigin(req){const origin=req.headers.get('origin');return !origin||origin===new URL(req.url).origin}
 function safeEqual(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let n=0;for(let i=0;i<a.length;i++)n|=a.charCodeAt(i)^b.charCodeAt(i);return n===0}
 export default {async fetch(request,env){const url=new URL(request.url);if(url.pathname.startsWith('/api/'))return api(request,env,url);return env.ASSETS.fetch(request)}};
+
+const otpCode=()=>String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,'0');
+async function otpDigest(code,secret,role,subject){return sign(role+':'+subject+':'+code,secret)}
+async function sendWhatsAppOtp(env,phone,code){
+ if(!env.WHATSAPP_ACCESS_TOKEN||!env.WHATSAPP_PHONE_NUMBER_ID||!env.WHATSAPP_OTP_TEMPLATE)return {ok:false,reason:'WhatsApp OTP is not configured'};
+ const version=env.META_GRAPH_VERSION||'v27.0';
+ const response=await fetch('https://graph.facebook.com/'+version+'/'+env.WHATSAPP_PHONE_NUMBER_ID+'/messages',{method:'POST',headers:{authorization:'Bearer '+env.WHATSAPP_ACCESS_TOKEN,'content-type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:'91'+phone,type:'template',template:{name:env.WHATSAPP_OTP_TEMPLATE,language:{code:env.WHATSAPP_TEMPLATE_LANG||'en_US'},components:[{type:'body',parameters:[{type:'text',text:code}]},{type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:code}]}]}})});
+ if(!response.ok){const detail=await response.text();return {ok:false,reason:'WhatsApp provider rejected the OTP request',detail:detail.slice(0,500)}}
+ return {ok:true};
+}
+async function sendEmailOtp(env,code){
+ if(!env.RESEND_API_KEY||!env.RESEND_FROM)return {ok:false,reason:'Email OTP is not configured'};
+ const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.RESEND_API_KEY,'content-type':'application/json'},body:JSON.stringify({from:env.RESEND_FROM,to:['interiorlgm@gmail.com'],subject:'Your LGM Interior admin login code',text:'Your LGM Interior admin login code is '+code+'. It expires in 5 minutes. If you did not request this code, ignore this email.'})});
+ if(!response.ok){const detail=await response.text();return {ok:false,reason:'Email provider rejected the OTP request',detail:detail.slice(0,500)}}
+ return {ok:true};
+}
+async function issueOtp(req,env,role,subject,bookingId){
+ const now=Math.floor(Date.now()/1000),ip=(req.headers.get('cf-connecting-ip')||'unknown').slice(0,80);
+ await env.DB.prepare('DELETE FROM login_otps WHERE expires_at<? OR used_at IS NOT NULL OR created_at<?').bind(now,now-86400).run();
+ const key='otp:'+role+':'+subject+':'+ip;
+ const recent=await env.DB.prepare('SELECT COUNT(*) n FROM login_otps WHERE role=? AND subject=? AND request_ip=? AND created_at>?').bind(role,subject,ip,now-900).first();
+ if((recent?.n||0)>=3)return {error:'बहुत अधिक OTP माँगे गए हैं। 15 मिनट बाद कोशिश करें।',status:429};
+ const code=otpCode(),secret=env.SESSION_SECRET;
+ if(!secret)return {error:'OTP service is not configured',status:503};
+ const digest=await otpDigest(code,secret,role,subject),otpId=crypto.randomUUID();
+ await env.DB.prepare('INSERT INTO login_otps(id,role,subject,booking_id,code_hash,expires_at,created_at,request_ip) VALUES(?,?,?,?,?,?,?,?)').bind(otpId,role,subject,bookingId||null,digest,now+300,now,ip).run();
+ const sent=role==='admin'?await sendEmailOtp(env,code):await sendWhatsAppOtp(env,subject,code);
+ if(!sent.ok){await env.DB.prepare('DELETE FROM login_otps WHERE id=?').bind(otpId).run();return {error:sent.reason+(sent.detail?' — '+sent.detail:''),status:503}}
+ return {ok:true,message:'OTP भेज दिया गया है। यह 5 मिनट तक मान्य है।'};
+}
+async function verifyOtp(req,env,role,subject,code,bookingId){
+ const now=Math.floor(Date.now()/1000),ip=(req.headers.get('cf-connecting-ip')||'unknown').slice(0,80);
+ const row=await env.DB.prepare('SELECT * FROM login_otps WHERE role=? AND subject=? AND used_at IS NULL AND expires_at>? ORDER BY created_at DESC LIMIT 1').bind(role,subject,now).first();
+ if(!row)return {error:'OTP समाप्त हो गया है। नया OTP मँगाएँ।',status:401};
+ if(row.attempts>=5)return {error:'बहुत अधिक गलत प्रयास। नया OTP मँगाएँ।',status:429};
+ if(role==='customer'&&row.booking_id!==bookingId)return {error:'Booking ID और OTP request match नहीं करते।',status:401};
+ const digest=await otpDigest(String(code||''),env.SESSION_SECRET,role,subject);
+ if(!safeEqual(digest,row.code_hash)){
+  await env.DB.prepare('UPDATE login_otps SET attempts=attempts+1 WHERE id=?').bind(row.id).run();
+  return {error:'OTP गलत है। दोबारा जाँचें।',status:401};
+ }
+ const consumed=await env.DB.prepare('UPDATE login_otps SET used_at=? WHERE id=? AND used_at IS NULL AND attempts<5').bind(now,row.id).run();
+ if(!consumed.meta||consumed.meta.changes!==1)return {error:'OTP पहले ही इस्तेमाल हो चुका है। नया OTP मँगाएँ।',status:401};
+ return {ok:true,row};
+}
+
 async function api(req,env,url){
  if(req.method==='OPTIONS')return new Response(null,{headers:{'access-control-allow-origin':'same-origin','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'content-type'}});
  if(!env.DB)return json({error:'Database binding DB is not configured'},503);
- if(req.method==='POST'&&url.pathname==='/api/admin/login'){
+
+ if(req.method==='POST'&&url.pathname==='/api/customer/logout'){if(!sameOrigin(req))return json({error:'Invalid request origin'},403);return json({ok:true},200,{'set-cookie':cookie('',0)});}
+ if(req.method==='POST'&&url.pathname==='/api/customer/otp/request'){
+  if(!sameOrigin(req))return json({error:'Invalid request origin'},403);
+  const b=await body(req),phone=String(b?.phone||''),bookingId=String(b?.bookingId||'');
+  if(!/^\d{10}$/.test(phone)||!bookingId)return json({error:'Registered mobile number and Booking ID required'},400);
+  const booking=await env.DB.prepare('SELECT id FROM bookings WHERE id=? AND phone=?').bind(bookingId,phone).first();
+  if(!booking)return json({error:'Mobile number ya Booking ID sahi nahi hai'},404);
+  const r=await issueOtp(req,env,'customer',phone,bookingId);return json(r,r.status||200);
+ }
+ if(req.method==='POST'&&url.pathname==='/api/customer/otp/verify'){
+  if(!sameOrigin(req))return json({error:'Invalid request origin'},403);
+  const b=await body(req),phone=String(b?.phone||''),bookingId=String(b?.bookingId||'');
+  if(!/^\d{10}$/.test(phone)||!bookingId||!/^\d{6}$/.test(String(b?.otp||'')))return json({error:'Mobile, Booking ID and 6-digit OTP required'},400);
+  const v=await verifyOtp(req,env,'customer',phone,b.otp,bookingId);if(!v.ok)return json({error:v.error},v.status);
+  const row=await env.DB.prepare('SELECT id,service,area,status,created_at,appointment_date,appointment_slot,request_type FROM bookings WHERE id=? AND phone=?').bind(bookingId,phone).first();
+  if(!row)return json({error:'Booking not found'},404);
+  const token=await makeSession({sub:row.id,phone,role:'customer',iat:Date.now(),exp:Date.now()+12*60*60*1000},env.SESSION_SECRET);
+  return json({ok:true,booking:row},200,{'set-cookie':cookie(token,43200)});
+ }
+ if(req.method==='POST'&&url.pathname==='/api/partner/otp/request'){
+  if(!sameOrigin(req))return json({error:'Invalid request origin'},403);
+  const b=await body(req),phone=String(b?.phone||'');
+  if(!/^\d{10}$/.test(phone))return json({error:'10 digit registered mobile number required'},400);
+  const partner=await env.DB.prepare("SELECT id FROM partners WHERE phone=? AND status='ACTIVE'").bind(phone).first();
+  if(!partner)return json({error:'Active partner account nahi mila'},404);
+  const r=await issueOtp(req,env,'partner',phone,null);return json(r,r.status||200);
+ }
+ if(req.method==='POST'&&url.pathname==='/api/partner/otp/verify'){
+  if(!sameOrigin(req))return json({error:'Invalid request origin'},403);
+  const b=await body(req),phone=String(b?.phone||'');
+  if(!/^\d{10}$/.test(phone)||!/^\d{6}$/.test(String(b?.otp||'')))return json({error:'Registered mobile and 6-digit OTP required'},400);
+  const v=await verifyOtp(req,env,'partner',phone,b.otp,null);if(!v.ok)return json({error:v.error},v.status);
+  const p=await env.DB.prepare("SELECT id,name FROM partners WHERE phone=? AND status='ACTIVE'").bind(phone).first();
+  if(!p)return json({error:'Active partner account nahi mila'},404);
+  const token=await makeSession({sub:p.id,role:'partner',iat:Date.now(),exp:Date.now()+12*60*60*1000},env.SESSION_SECRET);
+  return json({ok:true,partner:{id:p.id,name:p.name},expiresIn:43200},200,{'set-cookie':cookie(token,43200)});
+ }
+ if(req.method==='POST'&&url.pathname==='/api/admin/otp/request'){
+  if(!sameOrigin(req))return json({error:'Invalid request origin'},403);
+  const r=await issueOtp(req,env,'admin','interiorlgm@gmail.com',null);return json(r,r.status||200);
+ }
+ if(req.method==='POST'&&url.pathname==='/api/admin/otp/verify'){
+  if(!sameOrigin(req))return json({error:'Invalid request origin'},403);
+  const b=await body(req);if(!/^\d{6}$/.test(String(b?.otp||'')))return json({error:'6-digit OTP required'},400);
+  const v=await verifyOtp(req,env,'admin','interiorlgm@gmail.com',b.otp,null);if(!v.ok)return json({error:v.error},v.status);
+  const token=await makeSession({sub:'admin',role:'admin',iat:Date.now(),exp:Date.now()+8*60*60*1000},env.SESSION_SECRET);
+  return json({ok:true,role:'admin',expiresIn:28800},200,{'set-cookie':cookie(token,28800)});
+ }
+
+ if(req.method==='POST'&&url.pathname==='/api/admin/login'){return json({error:'Password login disabled. Use email OTP.'},410)}
+ if(false&&req.method==='POST'&&url.pathname==='/api/admin/login'){
   if(!sameOrigin(req))return json({error:'Invalid request origin'},403);
   if(!env.ADMIN_PASSWORD||!env.SESSION_SECRET)return json({error:'Admin login secrets are not configured'},503);
   const b=await body(req);const identifier=(req.headers.get('cf-connecting-ip')||'unknown').slice(0,80);
@@ -37,7 +134,8 @@ async function api(req,env,url){
   return json({ok:true},200,{'set-cookie':cookie('',0)});
  }
 
- if(req.method==='POST'&&url.pathname==='/api/partner/login'){
+ if(req.method==='POST'&&url.pathname==='/api/partner/login'){return json({error:'Password login disabled. Use WhatsApp OTP.'},410)}
+ if(false&&req.method==='POST'&&url.pathname==='/api/partner/login'){
   if(!sameOrigin(req))return json({error:'Invalid request origin'},403);
   if(!env.SESSION_SECRET)return json({error:'Login service is not configured'},503);
   const b=await body(req);const phone=String(b?.phone||'');const password=String(b?.password||'');
@@ -87,7 +185,8 @@ async function api(req,env,url){
   catch(e){if(String(e).toLowerCase().includes('unique'))return json({error:'This time slot has just been booked. Please select another slot.'},409);throw e;}
   return json({id:bookingId,status:'NEW_BOOKING',appointmentDate,appointmentSlot,requestType},201);
  }
- if(req.method==='POST'&&url.pathname==='/api/customer/login'){
+ if(req.method==='POST'&&url.pathname==='/api/customer/login'){return json({error:'Booking ID login requires WhatsApp OTP.'},410)}
+ if(false&&req.method==='POST'&&url.pathname==='/api/customer/login'){
   const b=await body(req);if(!b||!b.id||!/^\d{10}$/.test(b.phone||''))return json({error:'Registered mobile and Booking ID required'},400);const row=await env.DB.prepare('SELECT id,service,area,status,created_at,appointment_date,appointment_slot,request_type FROM bookings WHERE id=? AND phone=?').bind(b.id,b.phone).first();return row?json(row):json({error:'Booking not found'},404);
  }
  if(req.method==='GET'&&url.pathname.startsWith('/api/bookings/'))return json({error:'Please use mobile number and Booking ID to sign in'},405);
