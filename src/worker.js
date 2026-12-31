@@ -46,7 +46,6 @@ async function verifyLoginOtp(env,role,subject,code,bookingId=null){
  const row=await env.DB.prepare('SELECT * FROM login_otps WHERE role=? AND subject=? AND used_at IS NULL AND expires_at>? ORDER BY created_at DESC LIMIT 1').bind(role,subject,now).first();
  if(!row)return {error:'OTP expire हो गया है। नया OTP मँगाएँ।',status:401};
  if(Number(row.attempts)>=5)return {error:'बहुत गलत प्रयास हुए। नया OTP मँगाएँ।',status:429};
- if(role==='customer'&&row.booking_id!==bookingId)return {error:'Booking ID OTP request से match नहीं करता।',status:401};
  const hash=await otpHash(String(code||''),env,role,subject);
  if(!safeEqual(hash,row.code_hash)){const failed=await env.DB.prepare('UPDATE login_otps SET attempts=attempts+1 WHERE id=? AND used_at IS NULL AND attempts<5').bind(row.id).run();if(Number(failed.meta?.changes)!==1)return {error:'बहुत गलत प्रयास हुए। नया OTP मँगाएँ।',status:429};return {error:'OTP गलत है।',status:401};}
  const used=await env.DB.prepare('UPDATE login_otps SET used_at=? WHERE id=? AND used_at IS NULL AND attempts<5').bind(now,row.id).run();
@@ -63,19 +62,19 @@ async function api(req,env,url){
  if(req.method==='POST'&&url.pathname==='/api/bookings'){const b=await body(req);const validDate=/^\d{4}-\d{2}-\d{2}$/.test(b?.visitDate||'');const validTime=['09:00-11:00','11:00-13:00','13:00-15:00','15:00-17:00','17:00-19:00'].includes(b?.visitTime);if(!b||!b.customerName||!/^[6-9]\d{9}$/.test(b.phone||'')||!b.service||!b.area||!b.address||!validDate||!validTime)return json({error:'नाम, मोबाइल, service, पता, site visit date और time slot जरूरी हैं।'},400);const bookingId=id();const bookingDetails=[String(b.details||'').trim(),`Site Visit Date: ${b.visitDate}`,`Site Visit Time: ${b.visitTime}`].filter(Boolean).join('\n');await env.DB.prepare(`INSERT INTO bookings(id,customer_name,phone,service,area,address,details,status,created_at) VALUES(?,?,?,?,?,?,?,'NEW_BOOKING',datetime('now'))`).bind(bookingId,b.customerName,b.phone,b.service,b.area,b.address,bookingDetails).run();return json({id:bookingId,status:'NEW_BOOKING'},201)}
 
  if(req.method==='POST'&&url.pathname==='/api/customer/otp/request'){
-  const b=await body(req),phone=String(b?.phone||'').replace(/\D/g,''),bookingId=String(b?.bookingId||'').trim().toUpperCase();
-  if(!/^[6-9]\d{9}$/.test(phone)||!/^LGM-[A-Z0-9-]{8,80}$/.test(bookingId))return json({error:'सही registered mobile और Booking ID डालें।'},400);
-  const found=await env.DB.prepare('SELECT id FROM bookings WHERE id=? AND phone=?').bind(bookingId,phone).first();
-  if(!found)return json({error:'Mobile number या Booking ID सही नहीं है।'},401);
-  const r=await issueLoginOtp(req,env,'customer',phone,bookingId);return json(r,r.status||200);
+  const b=await body(req),phone=String(b?.phone||'').replace(/\D/g,'');
+  if(!/^[6-9]\d{9}$/.test(phone))return json({error:'10 digit registered mobile number डालें।'},400);
+  const found=await env.DB.prepare('SELECT id FROM bookings WHERE phone=? ORDER BY created_at DESC LIMIT 1').bind(phone).first();
+  if(!found)return json({error:'इस mobile number से कोई booking नहीं मिली।'},404);
+  const r=await issueLoginOtp(req,env,'customer',phone);return json(r,r.status||200);
  }
  if(req.method==='POST'&&url.pathname==='/api/customer/otp/verify'){
-  const b=await body(req),phone=String(b?.phone||'').replace(/\D/g,''),bookingId=String(b?.bookingId||'').trim().toUpperCase(),code=String(b?.otp||'');
-  if(!/^[6-9]\d{9}$/.test(phone)||!/^LGM-[A-Z0-9-]{8,80}$/.test(bookingId)||!/^\d{6}$/.test(code))return json({error:'Mobile, Booking ID और 6 digit OTP डालें।'},400);
-  const v=await verifyLoginOtp(env,'customer',phone,code,bookingId);if(!v.ok)return json({error:v.error},v.status);
-  const booking=await env.DB.prepare('SELECT id FROM bookings WHERE id=? AND phone=?').bind(bookingId,phone).first();if(!booking)return json({error:'Booking नहीं मिली।'},404);
+  const b=await body(req),phone=String(b?.phone||'').replace(/\D/g,''),code=String(b?.otp||'');
+  if(!/^[6-9]\d{9}$/.test(phone)||!/^\d{6}$/.test(code))return json({error:'Registered mobile और 6 digit OTP डालें।'},400);
+  const v=await verifyLoginOtp(env,'customer',phone,code);if(!v.ok)return json({error:v.error},v.status);
+  const booking=await env.DB.prepare('SELECT id FROM bookings WHERE phone=? ORDER BY created_at DESC LIMIT 1').bind(phone).first();if(!booking)return json({error:'इस mobile number से कोई booking नहीं मिली।'},404);
   const token=b64url(crypto.getRandomValues(new Uint8Array(32)));
-  await env.DB.prepare("INSERT INTO customer_sessions(id,booking_id,phone,token_hash,expires_at,created_at) VALUES(?,?,?,?,datetime('now','+12 hours'),datetime('now'))").bind(crypto.randomUUID(),bookingId,phone,await digest(token)).run();
+  await env.DB.prepare("INSERT INTO customer_sessions(id,booking_id,phone,token_hash,expires_at,created_at) VALUES(?,?,?,?,datetime('now','+12 hours'),datetime('now'))").bind(crypto.randomUUID(),booking.id,phone,await digest(token)).run();
   return json({ok:true},200,{'set-cookie':sessionCookie(token)});
  }
 
