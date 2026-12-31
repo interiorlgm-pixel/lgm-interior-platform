@@ -140,14 +140,13 @@ async function api(req,env,url){
  if(req.method==='GET'&&url.pathname==='/api/partners/test'){return json({questions:PARTNER_QUIZ.map(({id,question,options})=>({id,question,options}))})}
  if(req.method==='GET'&&url.pathname==='/api/partners/test'){return json({questions:PARTNER_QUIZ.map(({id,question,options})=>({id,question,options}))})}
  if(req.method==='POST'&&url.pathname==='/api/partners/apply'){
-  if(!env.PARTNER_FILES)return json({error:'Partner document storage is not configured yet.'},503);
   const b=await body(req);if(!b||!String(b.name||'').trim()||!/^[6-9]\d{9}$/.test(b.phone||'')||!b.skill||!String(b.area||'').trim())return json({error:'Required fields missing'},400);
   const result=scorePartnerQuiz(b.answers);if(!result)return json({error:'सभी 10 सवालों के जवाब देना जरूरी है।'},400);
   const duplicate=await env.DB.prepare("SELECT id FROM partner_applications WHERE phone=? AND status IN ('APPLIED','APPROVED')").bind(b.phone).first();if(duplicate)return json({error:'इस mobile number से application पहले ही submit हो चुकी है।'},409);
   const decodeUpload=(file,kind,maxBytes,allowed)=>{if(!file||typeof file.data!=='string'||!allowed.includes(file.type))throw new Error(kind+' का सही file upload करना जरूरी है।');const raw=file.data.replace(/^data:[^,]+;base64,/,'');if(!raw||raw.length>Math.ceil(maxBytes*4/3)+8)throw new Error(kind+' file size limit से बड़ी है।');let binary;try{binary=atob(raw)}catch{throw new Error(kind+' file invalid है।')}if(binary.length<8||binary.length>maxBytes)throw new Error(kind+' file size limit से बड़ी या invalid है।');const bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));const jpeg=bytes[0]===255&&bytes[1]===216&&bytes[2]===255,png=bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71,webp=String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP',pdf=String.fromCharCode(...bytes.slice(0,5))==='%PDF-';if((file.type==='image/jpeg'&&!jpeg)||(file.type==='image/png'&&!png)||(file.type==='image/webp'&&!webp)||(file.type==='application/pdf'&&!pdf))throw new Error(kind+' file content और format match नहीं करते।');return {bytes,type:file.type}};
-  let photo,certificate;try{photo=decodeUpload(b.photo,'Partner photo',5*1024*1024,['image/jpeg','image/png','image/webp']);certificate=decodeUpload(b.certificate,'Skill/Experience Certificate',10*1024*1024,['application/pdf','image/jpeg','image/png'])}catch(e){return json({error:e.message},400)}
-  const pid=id(),photoKey='partner-applications/'+pid+'/photo',certificateKey='partner-applications/'+pid+'/certificate';
-  try{await env.PARTNER_FILES.put(photoKey,photo.bytes,{httpMetadata:{contentType:photo.type,cacheControl:'private, no-store'}});await env.PARTNER_FILES.put(certificateKey,certificate.bytes,{httpMetadata:{contentType:certificate.type,cacheControl:'private, no-store'}});await env.DB.prepare("INSERT INTO partner_applications(id,name,phone,experience,skill,area,status,quiz_score,quiz_correct,quiz_total,quiz_answers_json,quiz_submitted_at,photo_key,photo_content_type,certificate_key,certificate_content_type,created_at) VALUES(?,?,?,?,?,?,'APPLIED',?,?,?,?,datetime('now'),?,?,?, ?,datetime('now'))").bind(pid,String(b.name).trim(),b.phone,Math.max(0,Math.min(60,Number(b.experience)||0)),b.skill,String(b.area).trim(),result.score,result.correct,result.total,JSON.stringify(result.answers),photoKey,photo.type,certificateKey,certificate.type).run()}catch(e){await Promise.allSettled([env.PARTNER_FILES.delete(photoKey),env.PARTNER_FILES.delete(certificateKey)]);return json({error:'Application save नहीं हो सका। कृपया दोबारा कोशिश करें।'},500)}
+  let photo,certificate;try{photo=decodeUpload(b.photo,'Partner photo',200*1024,['image/jpeg','image/png','image/webp']);certificate=decodeUpload(b.certificate,'Skill/Experience Certificate',500*1024,['application/pdf','image/jpeg','image/png'])}catch(e){return json({error:e.message},400)}
+  const pid=id();
+  try{await env.DB.prepare("INSERT INTO partner_applications(id,name,phone,experience,skill,area,status,quiz_score,quiz_correct,quiz_total,quiz_answers_json,quiz_submitted_at,photo_content_type,certificate_content_type,photo_data,certificate_data,created_at) VALUES(?,?,?,?,?,?,'APPLIED',?,?,?,?,datetime('now'),?,?,?,?,datetime('now'))").bind(pid,String(b.name).trim(),b.phone,Math.max(0,Math.min(60,Number(b.experience)||0)),b.skill,String(b.area).trim(),result.score,result.correct,result.total,JSON.stringify(result.answers),photo.type,certificate.type,photo.bytes,certificate.bytes).run()}catch(e){return json({error:'Application save नहीं हो सका। कृपया दोबारा कोशिश करें।'},500)}
   return json({id:pid,status:'APPLIED',result:{score:result.score,correct:result.correct,total:result.total,wrong:result.total-result.correct,passed:result.score>=70},documentsReceived:true},201)
  }
 
@@ -277,24 +276,21 @@ async function api(req,env,url){
    return json({'Total bookings':q[0].results[0].n,'Active bookings':q[1].results[0].n,'Partner applications':q[2].results[0].n,'Approved partners':q[3].results[0].n});
   }
   if(req.method==='GET'&&url.pathname==='/api/admin/application-file'){
-     if(!env.PARTNER_FILES)return json({error:'Private document storage is not configured'},503);
      const applicationId=url.searchParams.get('applicationId'),kind=url.searchParams.get('kind');if(!applicationId||!['photo','certificate'].includes(kind))return json({error:'Invalid document request'},400);
-     const a=await env.DB.prepare('SELECT photo_key,photo_content_type,certificate_key,certificate_content_type FROM partner_applications WHERE id=?').bind(applicationId).first();
-     const key=kind==='photo'?a?.photo_key:a?.certificate_key,type=kind==='photo'?a?.photo_content_type:a?.certificate_content_type;if(!key)return json({error:'Document not found'},404);
-     const object=await env.PARTNER_FILES.get(key);if(!object)return json({error:'Document file missing from private storage'},404);
-     return new Response(object.body,{headers:{'content-type':type||'application/octet-stream','content-disposition':'inline; filename="'+(kind==='photo'?'partner-photo':'skill-certificate')+'"','cache-control':'private, no-store','x-content-type-options':'nosniff'}});
+     const a=await env.DB.prepare('SELECT photo_data,photo_content_type,certificate_data,certificate_content_type FROM partner_applications WHERE id=?').bind(applicationId).first();
+     const data=kind==='photo'?a?.photo_data:a?.certificate_data,type=kind==='photo'?a?.photo_content_type:a?.certificate_content_type;if(!data)return json({error:'Document not found'},404);
+     return new Response(data,{headers:{'content-type':type||'application/octet-stream','content-disposition':'inline; filename="'+(kind==='photo'?'partner-photo':'skill-certificate')+'"','cache-control':'private, no-store','x-content-type-options':'nosniff'}});
     }
   if(req.method==='GET'&&url.pathname==='/api/admin/applications'){
-   const q=await env.DB.prepare("SELECT id,name,phone,experience,skill,area,status,quiz_score,quiz_correct,quiz_total,quiz_answers_json,quiz_submitted_at,photo_key,photo_content_type,certificate_key,certificate_content_type,created_at FROM partner_applications WHERE status='APPLIED' ORDER BY created_at ASC").all();
+   const q=await env.DB.prepare("SELECT id,name,phone,experience,skill,area,status,quiz_score,quiz_correct,quiz_total,quiz_answers_json,quiz_submitted_at,photo_content_type,certificate_content_type,created_at FROM partner_applications WHERE status='APPLIED' ORDER BY created_at ASC").all();
    return json({applications:q.results||[]});
   }
   if(req.method==='POST'&&url.pathname==='/api/admin/partner-approve'){
    const b=await body(req),applicationId=String(b?.applicationId||'');
    if(!applicationId)return json({error:'Application ID जरूरी है।'},400);
-   const a=await env.DB.prepare("SELECT id,name,phone,photo_key,certificate_key FROM partner_applications WHERE id=? AND status='APPLIED'").bind(applicationId).first();
+   const a=await env.DB.prepare("SELECT id,name,phone,photo_data,certificate_data FROM partner_applications WHERE id=? AND status='APPLIED'").bind(applicationId).first();
    if(!a)return json({error:'Pending application नहीं मिली।'},404);
-   if(!env.PARTNER_FILES||!a.photo_key||!a.certificate_key)return json({error:'Partner की Photo और Skill/Experience Certificate verify किए बिना approval नहीं हो सकता।'},409);
-   const docs=await Promise.all([env.PARTNER_FILES.head(a.photo_key),env.PARTNER_FILES.head(a.certificate_key)]);if(docs.some(x=>!x))return json({error:'Partner Photo या Certificate private storage में नहीं मिला। Approval रोक दिया गया है।'},409);
+   if(!a.photo_data||!a.certificate_data)return json({error:'Partner की Photo और Skill/Experience Certificate verify किए बिना approval नहीं हो सकता।'},409);
    const existing=await env.DB.prepare("SELECT id FROM partners WHERE phone=?").bind(a.phone).first();
    if(existing)return json({error:'इस mobile number का Partner पहले से मौजूद है।'},409);
    const partnerId=id();
