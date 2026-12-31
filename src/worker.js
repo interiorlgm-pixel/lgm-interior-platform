@@ -15,6 +15,45 @@ function sameOrigin(req,url){const origin=req.headers.get('origin');return !orig
 const PARTNER_QUIZ=[{"id":"q1","question":"काम शुरू करने से पहले सबसे जरूरी कदम क्या है?","options":["ग्राहक की जरूरत और scope समझकर site inspection करना","बिना माप के काम शुरू करना","पहले पूरा payment लेना","सामान खरीदकर बाद में पूछना"],"correct":0},{"id":"q2","question":"काम की लागत बताने से पहले क्या करना चाहिए?","options":["अनुमान से कोई भी कीमत बताना","माप, material और labour का सही हिसाब बनाना","दूसरे partner की कीमत कॉपी करना","बिना बताए extra charge जोड़ना"],"correct":1},{"id":"q3","question":"ग्राहक की property में काम करते समय आपका व्यवहार कैसा होना चाहिए?","options":["बिना अनुमति सामान इस्तेमाल करना","ग्राहक से बहस करना","सम्मानजनक रहना और जगह साफ रखना","काम के बाद कचरा छोड़ देना"],"correct":2},{"id":"q4","question":"Electrical work में सुरक्षा का सही तरीका क्या है?","options":["Live wire पर सीधे काम करना","Power supply isolate करके tester से verify करना","गीले हाथ से काम करना","Safety gear न पहनना"],"correct":1},{"id":"q5","question":"अगर काम के दौरान original scope से बाहर extra work मिले तो क्या करें?","options":["चुपचाप extra काम का bill जोड़ दें","ग्राहक को बताए बिना काम कर दें","पहले Admin/ग्राहक से approval और revised estimate लें","बिना बताए material बदल दें"],"correct":2},{"id":"q6","question":"Waterproofing शुरू करने से पहले क्या देखना चाहिए?","options":["Surface condition, cracks और moisture source","केवल paint का colour","सिर्फ room की lighting","कुछ भी check करने की जरूरत नहीं"],"correct":0},{"id":"q7","question":"Material की quality या brand बदलना हो तो?","options":["बिना बताए बदल दें","ग्राहक/Admin की मंजूरी लेकर ही बदलें","सस्ता material लगाकर वही bill दें","पुराना material छिपा दें"],"correct":1},{"id":"q8","question":"काम की progress और site photo कब share करनी चाहिए?","options":["गलत जानकारी के साथ रोज","सिर्फ payment मांगते समय","सही stage पर, ग्राहक की privacy का ध्यान रखते हुए","किसी भी public group में"],"correct":2},{"id":"q9","question":"अगर site पर कोई safety risk दिखे तो?","options":["काम जारी रखें","Risk को ignore करें","काम रोककर area safe करें और Admin को inform करें","ग्राहक से छिपाएँ"],"correct":2},{"id":"q10","question":"काम पूरा होने पर सही प्रक्रिया क्या है?","options":["बिना check किए site छोड़ दें","Final inspection, cleanup और customer/Admin handover करें","बचा material छिपा दें","बिना update किए payment मांगें"],"correct":1}];
 function scorePartnerQuiz(answers){if(!Array.isArray(answers)||answers.length!==PARTNER_QUIZ.length)return null;let correct=0;const normalized=[];for(let i=0;i<PARTNER_QUIZ.length;i++){const answer=Number(answers[i]);if(!Number.isInteger(answer)||answer<0||answer>=PARTNER_QUIZ[i].options.length)return null;normalized.push(answer);if(answer===PARTNER_QUIZ[i].correct)correct++;}return {answers:normalized,correct,total:PARTNER_QUIZ.length,score:Math.round(correct/PARTNER_QUIZ.length*100)};}
 
+const otpRandom=()=>{const a=new Uint32Array(1);let x;do{crypto.getRandomValues(a);x=a[0]}while(x>=4294000000);return String(x%1000000).padStart(6,'0')};
+async function otpHash(code,env,role,subject){const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(env.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);const sig=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(role+':'+subject+':'+code));return b64url(sig)}
+async function sendLoginOtp(env,role,subject,code){
+ if(role==='admin'){
+  if(!env.RESEND_API_KEY||!env.RESEND_FROM)return {ok:false,reason:'Admin email OTP sender configured नहीं है।'};
+  const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.RESEND_API_KEY,'content-type':'application/json'},body:JSON.stringify({from:env.RESEND_FROM,to:['interiorlgm@gmail.com'],subject:'LGM Interior Admin Login OTP',text:'Your LGM Interior admin login OTP is '+code+'. It expires in 5 minutes. If you did not request it, ignore this email.'})});
+  if(!r.ok)return {ok:false,reason:'Resend ने email reject किया: '+(await r.text()).slice(0,250)};return {ok:true};
+ }
+ if(!env.WHATSAPP_ACCESS_TOKEN||!env.WHATSAPP_PHONE_NUMBER_ID||!env.WHATSAPP_OTP_TEMPLATE)return {ok:false,reason:'WhatsApp OTP template configuration अधूरी है।'};
+ const v=env.META_GRAPH_VERSION||'v27.0';
+ const r=await fetch('https://graph.facebook.com/'+v+'/'+env.WHATSAPP_PHONE_NUMBER_ID+'/messages',{method:'POST',headers:{authorization:'Bearer '+env.WHATSAPP_ACCESS_TOKEN,'content-type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:'91'+subject,type:'template',template:{name:env.WHATSAPP_OTP_TEMPLATE,language:{code:env.WHATSAPP_TEMPLATE_LANG||'en_US'},components:[{type:'body',parameters:[{type:'text',text:code}]},{type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:code}]}]}})});
+ if(!r.ok)return {ok:false,reason:'WhatsApp ने OTP reject किया: '+(await r.text()).slice(0,250)};return {ok:true};
+}
+async function issueLoginOtp(req,env,role,subject,bookingId=null){
+ if(!env.SESSION_SECRET||env.SESSION_SECRET.length<32)return {error:'SESSION_SECRET कम से कम 32 characters होना चाहिए।',status:503};
+ const now=Math.floor(Date.now()/1000),ip=(req.headers.get('cf-connecting-ip')||'unknown').slice(0,80);
+ const count=await env.DB.prepare('SELECT COUNT(*) n FROM login_otps WHERE role=? AND subject=? AND request_ip=? AND created_at>?').bind(role,subject,ip,now-900).first();
+ if(Number(count?.n||0)>=3)return {error:'बहुत अधिक OTP माँगे गए हैं। 15 मिनट बाद कोशिश करें।',status:429};
+ await env.DB.prepare('DELETE FROM login_otps WHERE expires_at<? OR used_at IS NOT NULL OR created_at<?').bind(now,now-86400).run();
+ const code=otpRandom(),id=crypto.randomUUID(),hash=await otpHash(code,env,role,subject);
+ await env.DB.prepare('INSERT INTO login_otps(id,role,subject,booking_id,code_hash,expires_at,created_at,request_ip) VALUES(?,?,?,?,?,?,?,?)').bind(id,role,subject,bookingId,hash,now+300,now,ip).run();
+ const sent=await sendLoginOtp(env,role,subject,code);
+ if(!sent.ok){await env.DB.prepare('DELETE FROM login_otps WHERE id=?').bind(id).run();return {error:sent.reason,status:503};}
+ return {ok:true,message:role==='admin'?'Admin OTP interiorlgm@gmail.com पर भेज दिया गया है।':'WhatsApp OTP भेज दिया गया है। यह 5 मिनट तक मान्य है।'};
+}
+async function verifyLoginOtp(env,role,subject,code,bookingId=null){
+ const now=Math.floor(Date.now()/1000);
+ const row=await env.DB.prepare('SELECT * FROM login_otps WHERE role=? AND subject=? AND used_at IS NULL AND expires_at>? ORDER BY created_at DESC LIMIT 1').bind(role,subject,now).first();
+ if(!row)return {error:'OTP expire हो गया है। नया OTP मँगाएँ।',status:401};
+ if(Number(row.attempts)>=5)return {error:'बहुत गलत प्रयास हुए। नया OTP मँगाएँ।',status:429};
+ if(role==='customer'&&row.booking_id!==bookingId)return {error:'Booking ID OTP request से match नहीं करता।',status:401};
+ const hash=await otpHash(String(code||''),env,role,subject);
+ if(!safeEqual(hash,row.code_hash)){const failed=await env.DB.prepare('UPDATE login_otps SET attempts=attempts+1 WHERE id=? AND used_at IS NULL AND attempts<5').bind(row.id).run();if(Number(failed.meta?.changes)!==1)return {error:'बहुत गलत प्रयास हुए। नया OTP मँगाएँ।',status:429};return {error:'OTP गलत है।',status:401};}
+ const used=await env.DB.prepare('UPDATE login_otps SET used_at=? WHERE id=? AND used_at IS NULL AND attempts<5').bind(now,row.id).run();
+ if(Number(used.meta?.changes)!==1)return {error:'OTP पहले ही इस्तेमाल हो चुका है।',status:401};
+ return {ok:true};
+}
+
+
 export default {async fetch(request,env){const url=new URL(request.url);if(url.pathname.startsWith('/api/'))return api(request,env,url);return env.ASSETS.fetch(request)}};
 async function api(req,env,url){
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'cache-control':'no-store'}});
@@ -169,7 +208,16 @@ async function api(req,env,url){
   }
   return json({error:'Partner API route not found'},404);
  }
- if(req.method==='POST'&&url.pathname==='/api/admin/login'){
+ if(req.method==='POST'&&url.pathname==='/api/admin/otp/request'){const r=await issueLoginOtp(req,env,'admin','interiorlgm@gmail.com');return json(r,r.status||200);}
+ if(req.method==='POST'&&url.pathname==='/api/admin/otp/verify'){
+  const b=await body(req),code=String(b?.otp||'');if(!/^\d{6}$/.test(code))return json({error:'6 digit OTP डालें।'},400);
+  const v=await verifyLoginOtp(env,'admin','interiorlgm@gmail.com',code);if(!v.ok)return json({error:v.error},v.status);
+  const token=b64url(crypto.getRandomValues(new Uint8Array(32)));
+  await env.DB.prepare("INSERT INTO admin_sessions(id,token_hash,expires_at,created_at) VALUES(?,?,datetime('now','+8 hours'),datetime('now'))").bind(crypto.randomUUID(),await digest(token)).run();
+  return json({ok:true},200,{'set-cookie':sessionCookie(token,28800,ADMIN_COOKIE)});
+ }
+
+ if(req.method==='POST'&&url.pathname==='/api/admin/login'){return json({error:'Admin password login disabled. Use email OTP.'},410);
   const b=await body(req);
   if(!env.ADMIN_PASSWORD||env.ADMIN_PASSWORD.length<12)return json({error:'Admin password secret must be at least 12 characters.'},503);
   const ipHash=await digest(req.headers.get('cf-connecting-ip')||'unknown');
