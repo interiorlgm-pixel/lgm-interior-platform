@@ -80,3 +80,8 @@ Live end-to-end verification still requires the preview Worker secrets, Razorpay
 ## Deployment safety
 
 This branch is for the separate test Worker. Keep the legacy website and its calculator untouched. Merge/deploy to the production Worker only after preview database migrations, secrets, Razorpay test payments, login, booking, quotation approval, partner assignment and GPS tracking have all been verified.
+
+
+## Admin email OTP preview verification
+
+For the isolated Admin email OTP preview, configure `RESEND_API_KEY`, `RESEND_FROM` (`LGM Interior <auth@lgminterior.com>`), and `SESSION_SECRET` (at least 32 random characters) in Cloudflare Worker Previews Base. Apply `migrations/0013_admin_email_otp.sql` to the Preview D1 database before testing. With Cloudflare Builds for Preview branches enabled, pushing this branch creates or updates its Preview using `npx wrangler preview`; this does not deploy to the production `main` branch. Verify email delivery to `interiorlgm@gmail.com` and successful Admin login before considering the change ready for production.
