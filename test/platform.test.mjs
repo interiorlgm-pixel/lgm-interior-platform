@@ -6,6 +6,7 @@ import vm from 'node:vm';
 const worker = fs.readFileSync(new URL('../src/worker.js', import.meta.url), 'utf8');
 const publicHtml = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
 const rootHtml = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const adminHtml = fs.readFileSync(new URL('../public/admin.html', import.meta.url), 'utf8');
 
 test('Pages root and Worker asset entrypoints stay identical', () => {
   assert.equal(rootHtml, publicHtml);
