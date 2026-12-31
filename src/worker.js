@@ -54,7 +54,7 @@ async function verifyLoginOtp(env,role,subject,code,bookingId=null){
  return {ok:true};
 }
 
-export default {async fetch(request,env){const url=new URL(request.url);if(url.pathname.startsWith('/api/'))return api(request,env,url);return env.ASSETS.fetch(request)}};
+export default {async fetch(request,env){const url=new URL(request.url);if(url.pathname.startsWith('/api/'))return api(request,env,url);if(!env.ASSETS||typeof env.ASSETS.fetch!=='function')return json({error:'Static asset binding ASSETS is missing. Check the Worker Assets binding and redeploy this Worker.'},503);return env.ASSETS.fetch(request)}};
 async function api(req,env,url){
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'cache-control':'no-store'}});
  if(req.method!=='GET'&&req.method!=='HEAD'&&!sameOrigin(req,url))return json({error:'Cross-origin request blocked'},403);
