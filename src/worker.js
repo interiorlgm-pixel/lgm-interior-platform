@@ -15,14 +15,87 @@ function sameOrigin(req,url){const origin=req.headers.get('origin');return !orig
 const PARTNER_QUIZ=[{"id":"q1","question":"काम शुरू करने से पहले सबसे जरूरी कदम क्या है?","options":["ग्राहक की जरूरत और scope समझकर site inspection करना","बिना माप के काम शुरू करना","पहले पूरा payment लेना","सामान खरीदकर बाद में पूछना"],"correct":0},{"id":"q2","question":"काम की लागत बताने से पहले क्या करना चाहिए?","options":["अनुमान से कोई भी कीमत बताना","माप, material और labour का सही हिसाब बनाना","दूसरे partner की कीमत कॉपी करना","बिना बताए extra charge जोड़ना"],"correct":1},{"id":"q3","question":"ग्राहक की property में काम करते समय आपका व्यवहार कैसा होना चाहिए?","options":["बिना अनुमति सामान इस्तेमाल करना","ग्राहक से बहस करना","सम्मानजनक रहना और जगह साफ रखना","काम के बाद कचरा छोड़ देना"],"correct":2},{"id":"q4","question":"Electrical work में सुरक्षा का सही तरीका क्या है?","options":["Live wire पर सीधे काम करना","Power supply isolate करके tester से verify करना","गीले हाथ से काम करना","Safety gear न पहनना"],"correct":1},{"id":"q5","question":"अगर काम के दौरान original scope से बाहर extra work मिले तो क्या करें?","options":["चुपचाप extra काम का bill जोड़ दें","ग्राहक को बताए बिना काम कर दें","पहले Admin/ग्राहक से approval और revised estimate लें","बिना बताए material बदल दें"],"correct":2},{"id":"q6","question":"Waterproofing शुरू करने से पहले क्या देखना चाहिए?","options":["Surface condition, cracks और moisture source","केवल paint का colour","सिर्फ room की lighting","कुछ भी check करने की जरूरत नहीं"],"correct":0},{"id":"q7","question":"Material की quality या brand बदलना हो तो?","options":["बिना बताए बदल दें","ग्राहक/Admin की मंजूरी लेकर ही बदलें","सस्ता material लगाकर वही bill दें","पुराना material छिपा दें"],"correct":1},{"id":"q8","question":"काम की progress और site photo कब share करनी चाहिए?","options":["गलत जानकारी के साथ रोज","सिर्फ payment मांगते समय","सही stage पर, ग्राहक की privacy का ध्यान रखते हुए","किसी भी public group में"],"correct":2},{"id":"q9","question":"अगर site पर कोई safety risk दिखे तो?","options":["काम जारी रखें","Risk को ignore करें","काम रोककर area safe करें और Admin को inform करें","ग्राहक से छिपाएँ"],"correct":2},{"id":"q10","question":"काम पूरा होने पर सही प्रक्रिया क्या है?","options":["बिना check किए site छोड़ दें","Final inspection, cleanup और customer/Admin handover करें","बचा material छिपा दें","बिना update किए payment मांगें"],"correct":1}];
 function scorePartnerQuiz(answers){if(!Array.isArray(answers)||answers.length!==PARTNER_QUIZ.length)return null;let correct=0;const normalized=[];for(let i=0;i<PARTNER_QUIZ.length;i++){const answer=Number(answers[i]);if(!Number.isInteger(answer)||answer<0||answer>=PARTNER_QUIZ[i].options.length)return null;normalized.push(answer);if(answer===PARTNER_QUIZ[i].correct)correct++;}return {answers:normalized,correct,total:PARTNER_QUIZ.length,score:Math.round(correct/PARTNER_QUIZ.length*100)};}
 
-export default {async fetch(request,env){const url=new URL(request.url);if(url.pathname.startsWith('/api/'))return api(request,env,url);return env.ASSETS.fetch(request)}};
+
+const otpRandom=()=>{const a=new Uint32Array(1);let x;do{crypto.getRandomValues(a);x=a[0]}while(x>=4294000000);return String(x%1000000).padStart(6,'0')};
+async function otpHash(code,env,role,subject){const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(env.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);const sig=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(role+':'+subject+':'+code));return b64url(sig)}
+async function sendLoginOtp(env,role,subject,code){
+ if(role==='admin'){
+  if(!env.RESEND_API_KEY||!env.RESEND_FROM)return {ok:false,reason:'Admin email OTP sender configured नहीं है।'};
+  const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.RESEND_API_KEY,'content-type':'application/json'},body:JSON.stringify({from:env.RESEND_FROM,to:['interiorlgm@gmail.com'],subject:'LGM Interior Admin Login OTP',text:'Your LGM Interior admin login OTP is '+code+'. It expires in 5 minutes. If you did not request it, ignore this email.'})});
+  if(!r.ok)return {ok:false,reason:'Resend ने email reject किया: '+(await r.text()).slice(0,250)};return {ok:true};
+ }
+ if(!env.WHATSAPP_ACCESS_TOKEN||!env.WHATSAPP_PHONE_NUMBER_ID||!env.WHATSAPP_OTP_TEMPLATE)return {ok:false,reason:'WhatsApp OTP template configuration अधूरी है।'};
+ const v=env.META_GRAPH_VERSION||'v27.0';
+ const r=await fetch('https://graph.facebook.com/'+v+'/'+env.WHATSAPP_PHONE_NUMBER_ID+'/messages',{method:'POST',headers:{authorization:'Bearer '+env.WHATSAPP_ACCESS_TOKEN,'content-type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:'91'+subject,type:'template',template:{name:env.WHATSAPP_OTP_TEMPLATE,language:{code:env.WHATSAPP_TEMPLATE_LANG||'en_US'},components:[{type:'body',parameters:[{type:'text',text:code}]},{type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:code}]}]}})});
+ if(!r.ok)return {ok:false,reason:'WhatsApp ने OTP reject किया: '+(await r.text()).slice(0,250)};return {ok:true};
+}
+async function issueLoginOtp(req,env,role,subject,bookingId=null){
+ if(!env.SESSION_SECRET||env.SESSION_SECRET.length<32)return {error:'SESSION_SECRET कम से कम 32 characters होना चाहिए।',status:503};
+ const now=Math.floor(Date.now()/1000),ip=(req.headers.get('cf-connecting-ip')||'unknown').slice(0,80);
+ const count=await env.DB.prepare('SELECT COUNT(*) n FROM login_otps WHERE role=? AND subject=? AND request_ip=? AND created_at>?').bind(role,subject,ip,now-900).first();
+ if(Number(count?.n||0)>=3)return {error:'बहुत अधिक OTP माँगे गए हैं। 15 मिनट बाद कोशिश करें।',status:429};
+ await env.DB.prepare('DELETE FROM login_otps WHERE expires_at<? OR used_at IS NOT NULL OR created_at<?').bind(now,now-86400).run();
+ const code=otpRandom(),id=crypto.randomUUID(),hash=await otpHash(code,env,role,subject);
+ await env.DB.prepare('INSERT INTO login_otps(id,role,subject,booking_id,code_hash,expires_at,created_at,request_ip) VALUES(?,?,?,?,?,?,?,?)').bind(id,role,subject,bookingId,hash,now+300,now,ip).run();
+ const sent=await sendLoginOtp(env,role,subject,code);
+ if(!sent.ok){await env.DB.prepare('DELETE FROM login_otps WHERE id=?').bind(id).run();return {error:sent.reason,status:503};}
+ return {ok:true,message:role==='admin'?'Admin OTP interiorlgm@gmail.com पर भेज दिया गया है।':'WhatsApp OTP भेज दिया गया है। यह 5 मिनट तक मान्य है।'};
+}
+async function verifyLoginOtp(env,role,subject,code,bookingId=null){
+ const now=Math.floor(Date.now()/1000);
+ const row=await env.DB.prepare('SELECT * FROM login_otps WHERE role=? AND subject=? AND used_at IS NULL AND expires_at>? ORDER BY created_at DESC LIMIT 1').bind(role,subject,now).first();
+ if(!row)return {error:'OTP expire हो गया है। नया OTP मँगाएँ।',status:401};
+ if(Number(row.attempts)>=5)return {error:'बहुत गलत प्रयास हुए। नया OTP मँगाएँ।',status:429};
+ const hash=await otpHash(String(code||''),env,role,subject);
+ if(!safeEqual(hash,row.code_hash)){const failed=await env.DB.prepare('UPDATE login_otps SET attempts=attempts+1 WHERE id=? AND used_at IS NULL AND attempts<5').bind(row.id).run();if(Number(failed.meta?.changes)!==1)return {error:'बहुत गलत प्रयास हुए। नया OTP मँगाएँ।',status:429};return {error:'OTP गलत है।',status:401};}
+ const used=await env.DB.prepare('UPDATE login_otps SET used_at=? WHERE id=? AND used_at IS NULL AND attempts<5').bind(now,row.id).run();
+ if(Number(used.meta?.changes)!==1)return {error:'OTP पहले ही इस्तेमाल हो चुका है।',status:401};
+ return {ok:true};
+}
+
+export default {async fetch(request,env){const url=new URL(request.url);if(url.pathname.startsWith('/api/'))return api(request,env,url);if(!env.ASSETS||typeof env.ASSETS.fetch!=='function')return json({error:'Static asset binding ASSETS is missing. Check the Worker Assets binding and redeploy this Worker.'},503);return env.ASSETS.fetch(request)}};
 async function api(req,env,url){
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'cache-control':'no-store'}});
  if(req.method!=='GET'&&req.method!=='HEAD'&&!sameOrigin(req,url))return json({error:'Cross-origin request blocked'},403);
+ if(req.method==='GET'&&url.pathname==='/api/health/login-config'){
+  const report={
+   sessionSecretConfigured:typeof env.SESSION_SECRET==='string'&&env.SESSION_SECRET.length>=32,
+   sessionSecretLength:typeof env.SESSION_SECRET==='string'?env.SESSION_SECRET.length:0,
+   whatsappAccessTokenConfigured:!!env.WHATSAPP_ACCESS_TOKEN,
+   whatsappPhoneNumberIdConfigured:!!env.WHATSAPP_PHONE_NUMBER_ID,
+   whatsappOtpTemplateConfigured:!!env.WHATSAPP_OTP_TEMPLATE,
+   resendApiKeyConfigured:!!env.RESEND_API_KEY,
+   resendFromConfigured:!!env.RESEND_FROM,
+   databaseBindingConfigured:!!env.DB
+  };
+  if(env.DB){
+   try{await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='login_otps'").first();report.loginOtpTableCheck='ok'}
+   catch{report.loginOtpTableCheck='error'}
+  }else report.loginOtpTableCheck='database_binding_missing';
+  return json(report,200,{'cache-control':'no-store'});
+ }
  if(!env.DB)return json({error:'Database binding DB is not configured'},503);
  if(req.method==='POST'&&url.pathname==='/api/payments/razorpay/webhook')return razorpayWebhook(req,env);
  if(req.method==='POST'&&url.pathname==='/api/bookings'){const b=await body(req);const validDate=/^\d{4}-\d{2}-\d{2}$/.test(b?.visitDate||'');const validTime=['09:00-11:00','11:00-13:00','13:00-15:00','15:00-17:00','17:00-19:00'].includes(b?.visitTime);if(!b||!b.customerName||!/^[6-9]\d{9}$/.test(b.phone||'')||!b.service||!b.area||!b.address||!validDate||!validTime)return json({error:'नाम, मोबाइल, service, पता, site visit date और time slot जरूरी हैं।'},400);const bookingId=id();const bookingDetails=[String(b.details||'').trim(),`Site Visit Date: ${b.visitDate}`,`Site Visit Time: ${b.visitTime}`].filter(Boolean).join('\n');await env.DB.prepare(`INSERT INTO bookings(id,customer_name,phone,service,area,address,details,status,created_at) VALUES(?,?,?,?,?,?,?,'NEW_BOOKING',datetime('now'))`).bind(bookingId,b.customerName,b.phone,b.service,b.area,b.address,bookingDetails).run();return json({id:bookingId,status:'NEW_BOOKING'},201)}
- if(req.method==='POST'&&url.pathname==='/api/customer/login'){
+
+ if(req.method==='POST'&&url.pathname==='/api/customer/otp/request'){
+  const b=await body(req),phone=String(b?.phone||'').replace(/\D/g,'');
+  if(!/^[6-9]\d{9}$/.test(phone))return json({error:'10 digit registered mobile number डालें।'},400);
+  const found=await env.DB.prepare('SELECT id FROM bookings WHERE phone=? ORDER BY created_at DESC LIMIT 1').bind(phone).first();
+  if(!found)return json({error:'इस mobile number से कोई booking नहीं मिली।'},404);
+  const r=await issueLoginOtp(req,env,'customer',phone);return json(r,r.status||200);
+ }
+ if(req.method==='POST'&&url.pathname==='/api/customer/otp/verify'){
+  const b=await body(req),phone=String(b?.phone||'').replace(/\D/g,''),code=String(b?.otp||'');
+  if(!/^[6-9]\d{9}$/.test(phone)||!/^\d{6}$/.test(code))return json({error:'Registered mobile और 6 digit OTP डालें।'},400);
+  const v=await verifyLoginOtp(env,'customer',phone,code);if(!v.ok)return json({error:v.error},v.status);
+  const booking=await env.DB.prepare('SELECT id FROM bookings WHERE phone=? ORDER BY created_at DESC LIMIT 1').bind(phone).first();if(!booking)return json({error:'इस mobile number से कोई booking नहीं मिली।'},404);
+  const token=b64url(crypto.getRandomValues(new Uint8Array(32)));
+  await env.DB.prepare("INSERT INTO customer_sessions(id,booking_id,phone,token_hash,expires_at,created_at) VALUES(?,?,?,?,datetime('now','+12 hours'),datetime('now'))").bind(crypto.randomUUID(),booking.id,phone,await digest(token)).run();
+  return json({ok:true},200,{'set-cookie':sessionCookie(token)});
+ }
+
+ if(req.method==='POST'&&url.pathname==='/api/customer/login'){return json({error:'Booking ID login requires WhatsApp OTP.'},410);
   const b=await body(req);const bid=String(b?.bookingId||'').trim().toUpperCase();const phone=String(b?.phone||'').replace(/\D/g,'');
   if(!/^LGM-[A-Z0-9-]{8,80}$/.test(bid)||!/^[6-9]\d{9}$/.test(phone))return json({error:'सही Mobile Number और Booking ID डालें।'},400);
   const ip=req.headers.get('cf-connecting-ip')||'unknown';const ipHash=await digest(ip);
@@ -83,18 +156,32 @@ async function api(req,env,url){
  if(req.method==='GET'&&url.pathname==='/api/partners/test'){return json({questions:PARTNER_QUIZ.map(({id,question,options})=>({id,question,options}))})}
  if(req.method==='GET'&&url.pathname==='/api/partners/test'){return json({questions:PARTNER_QUIZ.map(({id,question,options})=>({id,question,options}))})}
  if(req.method==='POST'&&url.pathname==='/api/partners/apply'){
-  if(!env.PARTNER_FILES)return json({error:'Partner document storage is not configured yet.'},503);
   const b=await body(req);if(!b||!String(b.name||'').trim()||!/^[6-9]\d{9}$/.test(b.phone||'')||!b.skill||!String(b.area||'').trim())return json({error:'Required fields missing'},400);
   const result=scorePartnerQuiz(b.answers);if(!result)return json({error:'सभी 10 सवालों के जवाब देना जरूरी है।'},400);
   const duplicate=await env.DB.prepare("SELECT id FROM partner_applications WHERE phone=? AND status IN ('APPLIED','APPROVED')").bind(b.phone).first();if(duplicate)return json({error:'इस mobile number से application पहले ही submit हो चुकी है।'},409);
   const decodeUpload=(file,kind,maxBytes,allowed)=>{if(!file||typeof file.data!=='string'||!allowed.includes(file.type))throw new Error(kind+' का सही file upload करना जरूरी है।');const raw=file.data.replace(/^data:[^,]+;base64,/,'');if(!raw||raw.length>Math.ceil(maxBytes*4/3)+8)throw new Error(kind+' file size limit से बड़ी है।');let binary;try{binary=atob(raw)}catch{throw new Error(kind+' file invalid है।')}if(binary.length<8||binary.length>maxBytes)throw new Error(kind+' file size limit से बड़ी या invalid है।');const bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));const jpeg=bytes[0]===255&&bytes[1]===216&&bytes[2]===255,png=bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71,webp=String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP',pdf=String.fromCharCode(...bytes.slice(0,5))==='%PDF-';if((file.type==='image/jpeg'&&!jpeg)||(file.type==='image/png'&&!png)||(file.type==='image/webp'&&!webp)||(file.type==='application/pdf'&&!pdf))throw new Error(kind+' file content और format match नहीं करते।');return {bytes,type:file.type}};
-  let photo,certificate;try{photo=decodeUpload(b.photo,'Partner photo',5*1024*1024,['image/jpeg','image/png','image/webp']);certificate=decodeUpload(b.certificate,'Skill/Experience Certificate',10*1024*1024,['application/pdf','image/jpeg','image/png'])}catch(e){return json({error:e.message},400)}
-  const pid=id(),photoKey='partner-applications/'+pid+'/photo',certificateKey='partner-applications/'+pid+'/certificate';
-  try{await env.PARTNER_FILES.put(photoKey,photo.bytes,{httpMetadata:{contentType:photo.type,cacheControl:'private, no-store'}});await env.PARTNER_FILES.put(certificateKey,certificate.bytes,{httpMetadata:{contentType:certificate.type,cacheControl:'private, no-store'}});await env.DB.prepare("INSERT INTO partner_applications(id,name,phone,experience,skill,area,status,quiz_score,quiz_correct,quiz_total,quiz_answers_json,quiz_submitted_at,photo_key,photo_content_type,certificate_key,certificate_content_type,created_at) VALUES(?,?,?,?,?,?,'APPLIED',?,?,?,?,datetime('now'),?,?,?, ?,datetime('now'))").bind(pid,String(b.name).trim(),b.phone,Math.max(0,Math.min(60,Number(b.experience)||0)),b.skill,String(b.area).trim(),result.score,result.correct,result.total,JSON.stringify(result.answers),photoKey,photo.type,certificateKey,certificate.type).run()}catch(e){await Promise.allSettled([env.PARTNER_FILES.delete(photoKey),env.PARTNER_FILES.delete(certificateKey)]);return json({error:'Application save नहीं हो सका। कृपया दोबारा कोशिश करें।'},500)}
+  let photo,certificate;try{photo=decodeUpload(b.photo,'Partner photo',200*1024,['image/jpeg','image/png','image/webp']);certificate=decodeUpload(b.certificate,'Skill/Experience Certificate',500*1024,['application/pdf','image/jpeg','image/png'])}catch(e){return json({error:e.message},400)}
+  const pid=id();
+  try{await env.DB.prepare("INSERT INTO partner_applications(id,name,phone,experience,skill,area,status,quiz_score,quiz_correct,quiz_total,quiz_answers_json,quiz_submitted_at,photo_content_type,certificate_content_type,photo_data,certificate_data,created_at) VALUES(?,?,?,?,?,?,'APPLIED',?,?,?,?,datetime('now'),?,?,?,?,datetime('now'))").bind(pid,String(b.name).trim(),b.phone,Math.max(0,Math.min(60,Number(b.experience)||0)),b.skill,String(b.area).trim(),result.score,result.correct,result.total,JSON.stringify(result.answers),photo.type,certificate.type,photo.bytes,certificate.bytes).run()}catch(e){return json({error:'Application save नहीं हो सका। कृपया दोबारा कोशिश करें।'},500)}
   return json({id:pid,status:'APPLIED',result:{score:result.score,correct:result.correct,total:result.total,wrong:result.total-result.correct,passed:result.score>=70},documentsReceived:true},201)
  }
 
- if(req.method==='POST'&&url.pathname==='/api/partner/login'){
+
+ if(req.method==='POST'&&url.pathname==='/api/partner/otp/request'){
+  const b=await body(req),phone=String(b?.phone||'').replace(/\D/g,'');if(!/^[6-9]\d{9}$/.test(phone))return json({error:'10 digit registered mobile डालें।'},400);
+  const p=await env.DB.prepare("SELECT id FROM partners WHERE phone=? AND status='ACTIVE'").bind(phone).first();if(!p)return json({error:'Active partner account नहीं मिला।'},404);
+  const r=await issueLoginOtp(req,env,'partner',phone);return json(r,r.status||200);
+ }
+ if(req.method==='POST'&&url.pathname==='/api/partner/otp/verify'){
+  const b=await body(req),phone=String(b?.phone||'').replace(/\D/g,''),code=String(b?.otp||'');if(!/^[6-9]\d{9}$/.test(phone)||!/^\d{6}$/.test(code))return json({error:'Registered mobile और 6 digit OTP डालें।'},400);
+  const v=await verifyLoginOtp(env,'partner',phone,code);if(!v.ok)return json({error:v.error},v.status);
+  const p=await env.DB.prepare("SELECT id,name FROM partners WHERE phone=? AND status='ACTIVE'").bind(phone).first();if(!p)return json({error:'Active partner account नहीं मिला।'},404);
+  const token=b64url(crypto.getRandomValues(new Uint8Array(32)));
+  await env.DB.prepare("INSERT INTO partner_sessions(id,partner_id,token_hash,expires_at,created_at) VALUES(?,?,?,datetime('now','+8 hours'),datetime('now'))").bind(crypto.randomUUID(),p.id,await digest(token)).run();
+  return json({ok:true,name:p.name},200,{'set-cookie':sessionCookie(token,28800,'lgm_partner_session')});
+ }
+
+ if(req.method==='POST'&&url.pathname==='/api/partner/login'){return json({error:'Partner PIN login disabled. Use WhatsApp OTP.'},410);
   const b=await body(req),phone=String(b?.phone||'').replace(/\D/g,''),pin=String(b?.pin||'');
   if(!env.PARTNER_PIN_SECRET||env.PARTNER_PIN_SECRET.length<32)return json({error:'Partner PIN secret must be at least 32 characters.'},503);
   if(!/^[6-9]\d{9}$/.test(phone)||!/^\d{6}$/.test(pin))return json({error:'Mobile Number या 6-digit PIN सही नहीं है।'},400);
@@ -169,7 +256,17 @@ async function api(req,env,url){
   }
   return json({error:'Partner API route not found'},404);
  }
- if(req.method==='POST'&&url.pathname==='/api/admin/login'){
+
+ if(req.method==='POST'&&url.pathname==='/api/admin/otp/request'){const r=await issueLoginOtp(req,env,'admin','interiorlgm@gmail.com');return json(r,r.status||200);}
+ if(req.method==='POST'&&url.pathname==='/api/admin/otp/verify'){
+  const b=await body(req),code=String(b?.otp||'');if(!/^\d{6}$/.test(code))return json({error:'6 digit OTP डालें।'},400);
+  const v=await verifyLoginOtp(env,'admin','interiorlgm@gmail.com',code);if(!v.ok)return json({error:v.error},v.status);
+  const token=b64url(crypto.getRandomValues(new Uint8Array(32)));
+  await env.DB.prepare("INSERT INTO admin_sessions(id,token_hash,expires_at,created_at) VALUES(?,?,datetime('now','+8 hours'),datetime('now'))").bind(crypto.randomUUID(),await digest(token)).run();
+  return json({ok:true},200,{'set-cookie':sessionCookie(token,28800,ADMIN_COOKIE)});
+ }
+
+ if(req.method==='POST'&&url.pathname==='/api/admin/login'){return json({error:'Admin password login disabled. Use email OTP.'},410);
   const b=await body(req);
   if(!env.ADMIN_PASSWORD||env.ADMIN_PASSWORD.length<12)return json({error:'Admin password secret must be at least 12 characters.'},503);
   const ipHash=await digest(req.headers.get('cf-connecting-ip')||'unknown');
@@ -195,24 +292,21 @@ async function api(req,env,url){
    return json({'Total bookings':q[0].results[0].n,'Active bookings':q[1].results[0].n,'Partner applications':q[2].results[0].n,'Approved partners':q[3].results[0].n});
   }
   if(req.method==='GET'&&url.pathname==='/api/admin/application-file'){
-     if(!env.PARTNER_FILES)return json({error:'Private document storage is not configured'},503);
      const applicationId=url.searchParams.get('applicationId'),kind=url.searchParams.get('kind');if(!applicationId||!['photo','certificate'].includes(kind))return json({error:'Invalid document request'},400);
-     const a=await env.DB.prepare('SELECT photo_key,photo_content_type,certificate_key,certificate_content_type FROM partner_applications WHERE id=?').bind(applicationId).first();
-     const key=kind==='photo'?a?.photo_key:a?.certificate_key,type=kind==='photo'?a?.photo_content_type:a?.certificate_content_type;if(!key)return json({error:'Document not found'},404);
-     const object=await env.PARTNER_FILES.get(key);if(!object)return json({error:'Document file missing from private storage'},404);
-     return new Response(object.body,{headers:{'content-type':type||'application/octet-stream','content-disposition':'inline; filename="'+(kind==='photo'?'partner-photo':'skill-certificate')+'"','cache-control':'private, no-store','x-content-type-options':'nosniff'}});
+     const a=await env.DB.prepare('SELECT photo_data,photo_content_type,certificate_data,certificate_content_type FROM partner_applications WHERE id=?').bind(applicationId).first();
+     const data=kind==='photo'?a?.photo_data:a?.certificate_data,type=kind==='photo'?a?.photo_content_type:a?.certificate_content_type;if(!data)return json({error:'Document not found'},404);
+     return new Response(data,{headers:{'content-type':type||'application/octet-stream','content-disposition':'inline; filename="'+(kind==='photo'?'partner-photo':'skill-certificate')+'"','cache-control':'private, no-store','x-content-type-options':'nosniff'}});
     }
   if(req.method==='GET'&&url.pathname==='/api/admin/applications'){
-   const q=await env.DB.prepare("SELECT id,name,phone,experience,skill,area,status,quiz_score,quiz_correct,quiz_total,quiz_answers_json,quiz_submitted_at,photo_key,photo_content_type,certificate_key,certificate_content_type,created_at FROM partner_applications WHERE status='APPLIED' ORDER BY created_at ASC").all();
+   const q=await env.DB.prepare("SELECT id,name,phone,experience,skill,area,status,quiz_score,quiz_correct,quiz_total,quiz_answers_json,quiz_submitted_at,photo_content_type,certificate_content_type,created_at FROM partner_applications WHERE status='APPLIED' ORDER BY created_at ASC").all();
    return json({applications:q.results||[]});
   }
   if(req.method==='POST'&&url.pathname==='/api/admin/partner-approve'){
    const b=await body(req),applicationId=String(b?.applicationId||'');
    if(!applicationId)return json({error:'Application ID जरूरी है।'},400);
-   const a=await env.DB.prepare("SELECT id,name,phone,photo_key,certificate_key FROM partner_applications WHERE id=? AND status='APPLIED'").bind(applicationId).first();
+   const a=await env.DB.prepare("SELECT id,name,phone,photo_data,certificate_data FROM partner_applications WHERE id=? AND status='APPLIED'").bind(applicationId).first();
    if(!a)return json({error:'Pending application नहीं मिली।'},404);
-   if(!env.PARTNER_FILES||!a.photo_key||!a.certificate_key)return json({error:'Partner की Photo और Skill/Experience Certificate verify किए बिना approval नहीं हो सकता।'},409);
-   const docs=await Promise.all([env.PARTNER_FILES.head(a.photo_key),env.PARTNER_FILES.head(a.certificate_key)]);if(docs.some(x=>!x))return json({error:'Partner Photo या Certificate private storage में नहीं मिला। Approval रोक दिया गया है।'},409);
+   if(!a.photo_data||!a.certificate_data)return json({error:'Partner की Photo और Skill/Experience Certificate verify किए बिना approval नहीं हो सकता।'},409);
    const existing=await env.DB.prepare("SELECT id FROM partners WHERE phone=?").bind(a.phone).first();
    if(existing)return json({error:'इस mobile number का Partner पहले से मौजूद है।'},409);
    const partnerId=id();
