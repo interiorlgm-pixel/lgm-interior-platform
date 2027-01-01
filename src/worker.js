@@ -69,7 +69,7 @@ async function api(req,env,url){
    databaseBindingConfigured:!!env.DB
   };
   if(env.DB){
-   try{await env.DB.prepare('SELECT name FROM sqlite_master WHERE type=\\'table\\' AND name=\\'login_otps\\'').first();report.loginOtpTableCheck='ok'}
+   try{await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='login_otps'").first();report.loginOtpTableCheck='ok'}
    catch{report.loginOtpTableCheck='error'}
   }else report.loginOtpTableCheck='database_binding_missing';
   return json(report,200,{'cache-control':'no-store'});
