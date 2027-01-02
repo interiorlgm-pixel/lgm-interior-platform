@@ -1,4 +1,3 @@
-ALTER TABLE partners ADD COLUMN pin_hash TEXT;
 CREATE TABLE IF NOT EXISTS partner_sessions (
  id TEXT PRIMARY KEY,
  partner_id TEXT NOT NULL,
