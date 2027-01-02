@@ -7,6 +7,7 @@ const checkPassword=async(password,a)=>{if(!a)return false;const key=await crypt
 const token=()=>b64url(crypto.getRandomValues(new Uint8Array(32)));
 const validPhone=p=>/^[6-9]\d{9}$/.test(p);
 const validEmail=e=>/^\S+@\S+\.\S+$/.test(e);
+async function allowAttempt(req,env,table,max){const ip=req.headers.get('cf-connecting-ip')||'unknown',hash=await digest(ip);await env.DB.prepare(`INSERT INTO ${table}(ip_hash,window_started_at,attempts) VALUES(?,datetime('now'),1) ON CONFLICT(ip_hash) DO UPDATE SET attempts=CASE WHEN window_started_at<datetime('now','-15 minutes') THEN 1 ELSE attempts+1 END,window_started_at=CASE WHEN window_started_at<datetime('now','-15 minutes') THEN datetime('now') ELSE window_started_at END`).bind(hash).run();const row=await env.DB.prepare(`SELECT attempts FROM ${table} WHERE ip_hash=?`).bind(hash).first();return Number(row?.attempts||0)<=max}
 const session=(t,age,name)=>name+'='+t+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+age;
 const readCookie=(req,name)=>{for(const part of (req.headers.get('cookie')||'').split(';')){const [k,...v]=part.trim().split('=');if(k===name)return v.join('=')}return ''};
 async function sendReset(env,email,role,t){if(!env.RESEND_API_KEY||!env.RESEND_FROM)return false;const link='https://lgminterior.com/reset-password.html?token='+encodeURIComponent(t);const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.RESEND_FROM,to:[email],reply_to:env.RESEND_REPLY_TO||'interiorlgm@gmail.com',subject:'LGM Interior password reset',html:'<p>आपके LGM Interior '+role+' account के लिए password reset request मिली है।</p><p><a href="'+link+'">नया Password सेट करें</a></p><p>यह link 30 मिनट में expire हो जाएगा। अगर आपने request नहीं की है, तो इस email को ignore करें।</p>'})});return response.ok}
@@ -26,7 +27,7 @@ export async function handleAuth(req,env,url){
   await env.DB.prepare("INSERT INTO bookings(id,customer_name,phone,email,service,area,address,details,status,created_at) VALUES(?,?,?,?,?,?,?,?,'NEW_BOOKING',datetime('now'))").bind(bookingId,String(b.customerName).trim(),phone,email,String(b.service),String(b.area),String(b.address),details).run();
   return json({id:bookingId,status:'NEW_BOOKING'},201);
  }
- if(path==='/api/customer/login'){
+ if(path==='/api/customer/login'){\n  if(!await allowAttempt(req,env,'customer_login_limits',10))return json({error:'बहुत अधिक प्रयास हुए हैं। 15 मिनट बाद दोबारा कोशिश करें।'},429);
   const phone=String(b.phone||'').replace(/\D/g,''),email=String(b.email||'').trim().toLowerCase(),password=String(b.password||'');
   if(!validPhone(phone)||!validEmail(email)||password.length<8)return json({error:'Mobile Number, Email ID और Password सही डालें।'},400);
   const a=await env.DB.prepare("SELECT * FROM auth_accounts WHERE role='customer' AND phone=? AND email=? AND status='ACTIVE'").bind(phone,email).first();
@@ -45,7 +46,7 @@ export async function handleAuth(req,env,url){
   try{await env.DB.prepare("INSERT INTO auth_accounts(id,role,phone,email,password_salt,password_hash,status) VALUES(?,'partner',?,?,?,?, 'ACTIVE')").bind(crypto.randomUUID(),phone,email,pw.salt,pw.hash).run();await env.DB.prepare('UPDATE partners SET email=? WHERE id=?').bind(email,p.id)}catch{return json({error:'इस Partner Mobile या Email से login पहले से बना है।'},409)}
   return json({ok:true,message:'Partner login तैयार है। अब Mobile, Email और Password से login करें।'});
  }
- if(path==='/api/partner/login'){
+ if(path==='/api/partner/login'){\n  if(!await allowAttempt(req,env,'partner_login_limits',8))return json({error:'बहुत अधिक प्रयास हुए हैं। 15 मिनट बाद कोशिश करें।'},429);
   const phone=String(b.phone||'').replace(/\D/g,''),email=String(b.email||'').trim().toLowerCase(),password=String(b.password||'');
   if(!validPhone(phone)||!validEmail(email)||password.length<8)return json({error:'Mobile Number, Email ID और Password सही डालें।'},400);
   const a=await env.DB.prepare("SELECT * FROM auth_accounts WHERE role='partner' AND phone=? AND email=? AND status='ACTIVE'").bind(phone,email).first();
@@ -54,7 +55,7 @@ export async function handleAuth(req,env,url){
   const t=token();await env.DB.prepare("INSERT INTO partner_sessions(id,partner_id,token_hash,expires_at,created_at) VALUES(?,?,?,datetime('now','+8 hours'),datetime('now'))").bind(crypto.randomUUID(),p.id,await digest(t)).run();
   return json({ok:true,name:p.name},200,{'set-cookie':session(t,28800,'lgm_partner_session')});
  }
- if(path==='/api/admin/login'){
+ if(path==='/api/admin/login'){\n  if(!await allowAttempt(req,env,'admin_login_limits',8))return json({error:'बहुत अधिक प्रयास हुए हैं। 15 मिनट बाद कोशिश करें।'},429);
   const phone=String(b.phone||'').replace(/\D/g,''),email=String(b.email||'').trim().toLowerCase(),password=String(b.password||'');
   if(phone!=='7703907019'||email!=='interiorlgm@gmail.com'||password.length<8)return json({error:'Mobile Number, Email ID या Password गलत है।'},401);
   let a=await env.DB.prepare("SELECT * FROM auth_accounts WHERE role='admin' AND phone=? AND email=?").bind(phone,email).first();
