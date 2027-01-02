@@ -18,10 +18,10 @@ function scorePartnerQuiz(answers){if(!Array.isArray(answers)||answers.length!==
 
 export default {async fetch(request,env){const url=new URL(request.url);if(url.pathname.startsWith('/api/'))return api(request,env,url);return env.ASSETS.fetch(request)}};
 async function api(req,env,url){
- const authResponse=await handleAuth(req,env,url);if(authResponse)return authResponse;
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'cache-control':'no-store'}});
  if(req.method!=='GET'&&req.method!=='HEAD'&&!sameOrigin(req,url))return json({error:'Cross-origin request blocked'},403);
  if(!env.DB)return json({error:'Database binding DB is not configured'},503);
+ const authResponse=await handleAuth(req,env,url);if(authResponse)return authResponse;
  if(req.method==='POST'&&url.pathname==='/api/payments/razorpay/webhook')return razorpayWebhook(req,env);
  if(req.method==='POST'&&url.pathname==='/api/bookings'){const b=await body(req);const validDate=/^\d{4}-\d{2}-\d{2}$/.test(b?.visitDate||'');const validTime=['09:00-11:00','11:00-13:00','13:00-15:00','15:00-17:00','17:00-19:00'].includes(b?.visitTime);if(!b||!b.customerName||!/^[6-9]\d{9}$/.test(b.phone||'')||!b.service||!b.area||!b.address||!validDate||!validTime)return json({error:'नाम, मोबाइल, service, पता, site visit date और time slot जरूरी हैं।'},400);const bookingId=id();const bookingDetails=[String(b.details||'').trim(),`Site Visit Date: ${b.visitDate}`,`Site Visit Time: ${b.visitTime}`].filter(Boolean).join('\n');await env.DB.prepare(`INSERT INTO bookings(id,customer_name,phone,service,area,address,details,status,created_at) VALUES(?,?,?,?,?,?,?,'NEW_BOOKING',datetime('now'))`).bind(bookingId,b.customerName,b.phone,b.service,b.area,b.address,bookingDetails).run();return json({id:bookingId,status:'NEW_BOOKING'},201)}
  if(req.method==='POST'&&url.pathname==='/api/customer/login'){
