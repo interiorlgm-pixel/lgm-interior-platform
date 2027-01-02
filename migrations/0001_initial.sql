@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS partners (
 CREATE TABLE IF NOT EXISTS quotations (
  id TEXT PRIMARY KEY, booking_id TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
  labour_amount_paise INTEGER NOT NULL DEFAULT 0, material_amount_paise INTEGER NOT NULL DEFAULT 0,
- tax_amount_paise INTEGER NOT NULL DEFAULT 0, total_amount_paise INTEGER NOT NULL,
+ tax_amount_paise INTEGER NOT NULL DEFAULT 0, discount_paise INTEGER NOT NULL DEFAULT 0, total_amount_paise INTEGER NOT NULL,
  terms TEXT, status TEXT NOT NULL DEFAULT 'DRAFT', approved_at TEXT, created_at TEXT NOT NULL,
  FOREIGN KEY(booking_id) REFERENCES bookings(id)
 );
