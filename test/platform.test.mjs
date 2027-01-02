@@ -68,10 +68,10 @@ test('partner project updates and GPS locations are authenticated routes', () =>
   assert.match(worker, /partner_location_updates/);
 });
 
-test('database migrations are numbered consecutively from 0001 through 0012', () => {
+test('database migrations are numbered consecutively from 0001 through 0013', () => {
   const dir = new URL('../migrations/', import.meta.url);
   const files = fs.readdirSync(dir).filter(name => /^\d{4}_.*\.sql$/.test(name)).sort();
-  assert.equal(files.length, 12);
+  assert.equal(files.length, 13);
   files.forEach((name, index) => assert.equal(name.slice(0, 4), String(index + 1).padStart(4, '0')));
 });
 
