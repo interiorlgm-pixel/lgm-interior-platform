@@ -59,6 +59,8 @@
 <form id="bookingForm"><div class="grid">
 <div class="field"><label for="customerName">पूरा नाम *</label><input id="customerName" name="customerName" required autocomplete="name"></div>
 <div class="field"><label for="phone">Mobile Number *</label><input id="phone" name="phone" inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" required autocomplete="tel"></div>
+<div class="field"><label for="email">Email ID *</label><input id="email" name="email" type="email" required autocomplete="email"></div>
+<div class="field"><label for="password">Account Password * (कम से कम 8 अक्षर)</label><input id="password" name="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></div>
 <div class="field"><label for="service">कौन-सी Service चाहिए? *</label><select id="service" name="service" required><option value="">Service चुनें</option><option>Full Home Interior & Renovation</option><option>Home Painting</option><option>Modular Kitchen & Wardrobe</option><option>TV Unit & Wall Design</option><option>False Ceiling & Lighting</option><option>Waterproofing</option><option>Tiles, Marble & Flooring</option><option>Carpentry & Wooden Repair</option><option>Bathroom Renovation</option><option>Other</option></select></div>
 <div class="field"><label for="area">Area / PIN Code *</label><input id="area" name="area" required></div>
 <div class="field"><label for="visitDate">Site Visit की तारीख *</label><input id="visitDate" name="visitDate" type="date" required></div>
