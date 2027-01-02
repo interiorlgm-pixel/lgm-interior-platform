@@ -1,3 +1,4 @@
+import { handleAuth } from './auth.js';
 const json=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store',...extra}});
 const id=()=>`LGM-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().replace(/-/g,'').slice(0,12).toUpperCase()}`;
 async function body(req){try{return await req.json()}catch{return null}}
@@ -17,6 +18,7 @@ function scorePartnerQuiz(answers){if(!Array.isArray(answers)||answers.length!==
 
 export default {async fetch(request,env){const url=new URL(request.url);if(url.pathname.startsWith('/api/'))return api(request,env,url);return env.ASSETS.fetch(request)}};
 async function api(req,env,url){
+ const authResponse=await handleAuth(req,env,url);if(authResponse)return authResponse;
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'cache-control':'no-store'}});
  if(req.method!=='GET'&&req.method!=='HEAD'&&!sameOrigin(req,url))return json({error:'Cross-origin request blocked'},403);
  if(!env.DB)return json({error:'Database binding DB is not configured'},503);
