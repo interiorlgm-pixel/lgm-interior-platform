@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS partner_applications (
 );
 CREATE TABLE IF NOT EXISTS partners (
  id TEXT PRIMARY KEY, application_id TEXT NOT NULL, name TEXT NOT NULL, phone TEXT NOT NULL,
- status TEXT NOT NULL DEFAULT 'ACTIVE', bank_or_upi_encrypted TEXT, payout_verified INTEGER NOT NULL DEFAULT 0,
+ status TEXT NOT NULL DEFAULT 'ACTIVE', pin_hash TEXT, bank_or_upi_encrypted TEXT, payout_verified INTEGER NOT NULL DEFAULT 0,
  created_at TEXT NOT NULL, FOREIGN KEY(application_id) REFERENCES partner_applications(id)
 );
 CREATE TABLE IF NOT EXISTS quotations (
